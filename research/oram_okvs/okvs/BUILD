@@ -22,16 +22,21 @@ package(
 
 licenses(["notice"])
 
-cc_library(
-    name = "gf128",
-    srcs = ["gf128.cc"],
-    hdrs = ["gf128.h"],
-    copts = [
+X86_COPTS = select({
+    "@platforms//cpu:x86_64": [
         "-msse4.2",
         "-mpclmul",
         "-mavx",
         "-mavx2",
     ],
+    "//conditions:default": [],
+})
+
+cc_library(
+    name = "gf128",
+    srcs = ["gf128.cc"],
+    hdrs = ["gf128.h"],
+    copts = X86_COPTS,
     deps = [
         "@com_google_absl//absl/numeric:int128",
         "@com_google_absl//absl/status",
@@ -44,12 +49,7 @@ cc_library(
 cc_test(
     name = "gf128_test",
     srcs = ["gf128_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         "@com_github_google_googletest//:gtest_main",
@@ -61,12 +61,7 @@ cc_test(
 cc_binary(
     name = "gf128_benchmark",
     srcs = ["gf128_benchmark.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         "@com_github_google_benchmark//:benchmark",
@@ -88,12 +83,7 @@ cc_library(
 cc_library(
     name = "random_band_okvs",
     hdrs = ["random_band_okvs.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":okvs",
@@ -110,12 +100,7 @@ cc_library(
 cc_test(
     name = "random_band_okvs_test",
     srcs = ["random_band_okvs_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":random_band_okvs",
@@ -129,12 +114,7 @@ cc_test(
 cc_binary(
     name = "random_band_okvs_benchmark",
     srcs = ["random_band_okvs_benchmark.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":random_band_okvs",
@@ -147,12 +127,7 @@ cc_binary(
 cc_library(
     name = "polynomial_okvs",
     hdrs = ["polynomial_okvs.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":okvs",
@@ -169,12 +144,7 @@ cc_library(
 cc_test(
     name = "polynomial_okvs_test",
     srcs = ["polynomial_okvs_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":polynomial_okvs",
@@ -188,12 +158,7 @@ cc_test(
 cc_binary(
     name = "polynomial_okvs_benchmark",
     srcs = ["polynomial_okvs_benchmark.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":polynomial_okvs",
@@ -206,12 +171,7 @@ cc_binary(
 cc_binary(
     name = "rb_okvs_benchmark",
     srcs = ["rb_okvs_benchmark.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":gf128",
         ":random_band_okvs",

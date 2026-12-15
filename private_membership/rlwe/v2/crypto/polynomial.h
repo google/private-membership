@@ -26,6 +26,10 @@ struct Context {
   // Creates a new context for a given polynomial length 2^log_n.
   static absl::StatusOr<Context> Create(int log_n);
 
+  // Creates a new context optimized for multiplication involving a ternary
+  // polynomial (coefficients in {-1, 0, 1}), using 2 CRT primes instead of 3.
+  static absl::StatusOr<Context> CreateForTernary(int log_n);
+
   std::vector<std::unique_ptr<
       const ::rlwe::PrimeModulus<::rlwe::MontgomeryInt<uint64_t>>>>
       moduli;
@@ -160,6 +164,10 @@ class Polynomial {
   absl::StatusOr<Polynomial> Mult(const Polynomial& that,
                                   const Context& ctx) const;
 
+  // Multiplies with a polynomial already in NTT form.
+  absl::StatusOr<Polynomial> Mult(const NttPolynomial& that_ntt,
+                                  const Context& ctx) const;
+
   // Multiplies using FFT with a reusable precomputed context to avoid
   // plan creation and buffer allocation overhead.
   absl::StatusOr<Polynomial> MultFft(const Polynomial& that, FftContext& ctx,
@@ -177,7 +185,10 @@ class Polynomial {
       bool u_is_signed = false);
 
   // Converts the polynomial to NTT form.
-  absl::StatusOr<NttPolynomial> ToNtt(const Context& ctx) const;
+  // If `is_ternary` is true, coefficients in {-1, 0, 1} (where -1 is encoded as
+  // q - 1) are properly imported into each prime modulus p_i as p_i - 1.
+  absl::StatusOr<NttPolynomial> ToNtt(const Context& ctx,
+                                      bool is_ternary = false) const;
 
   // Converts from NTT form to coefficient form.
   static absl::StatusOr<Polynomial> FromNtt(const NttPolynomial& ntt_poly,
@@ -193,6 +204,13 @@ class Polynomial {
   absl::StatusOr<proto::Polynomial> ToProto(int log_modulus) const;
 
  private:
+  // CRT reconstruction for a two-prime context (Garner's formula in 128-bit
+  // arithmetic). Used by FromNtt; equivalent to the generic path.
+  static absl::StatusOr<Polynomial> FromTwoPrimeCrt(
+      const std::vector<std::vector<::rlwe::MontgomeryInt<uint64_t>>>&
+          crt_components,
+      const Context& ctx);
+
   explicit Polynomial(std::vector<CoeffType> coeffs)
       : coeffs_(std::move(coeffs)) {}
 

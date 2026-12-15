@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/ec_commutative_cipher.h"
 #include "private_membership/rlwe/client/cpp/internal/cipher.h"
 #include "private_membership/rlwe/client/cpp/internal/crypto_utils.h"
@@ -135,39 +136,58 @@ PrivateMembershipRlweClient::CreateInternal(
 
   return absl::WrapUnique<PrivateMembershipRlweClient>(
       new PrivateMembershipRlweClient(
-          use_case, unique_plaintext_ids, std::move(ec_cipher),
-          std::move(prng_seed_generator), std::move(prng_generator)));
+          use_case, unique_plaintext_ids,
+          /*use_ephemeral_keys=*/!ec_cipher_key.has_value(),
+          std::move(ec_cipher), std::move(prng_seed_generator),
+          std::move(prng_generator)));
 }
 
 PrivateMembershipRlweClient::PrivateMembershipRlweClient(
     private_membership::rlwe::RlweUseCase use_case,
-    const std::vector<RlwePlaintextId>& plaintext_ids,
+    const std::vector<RlwePlaintextId>& plaintext_ids, bool use_ephemeral_keys,
     std::unique_ptr<::private_join_and_compute::ECCommutativeCipher> ec_cipher,
     std::unique_ptr<internal::PrngSeedGenerator> prng_seed_generator,
     std::unique_ptr<internal::PrngGenerator> prng_generator)
     : use_case_(use_case),
       plaintext_ids_(plaintext_ids),
+      use_ephemeral_keys_(use_ephemeral_keys),
       ec_cipher_(std::move(ec_cipher)),
       prng_seed_generator_(std::move(prng_seed_generator)),
       prng_generator_(std::move(prng_generator)) {}
 
 ::rlwe::StatusOr<private_membership::rlwe::PrivateMembershipRlweOprfRequest>
 PrivateMembershipRlweClient::CreateOprfRequest() {
+  if (oprf_request_created_) {
+    return absl::FailedPreconditionError("Cannot create a second request.");
+  }
   private_membership::rlwe::PrivateMembershipRlweOprfRequest request;
   request.set_use_case(use_case_);
-  // Encrypt the plaintext ids with the client generated key.
+  absl::flat_hash_map<std::string, ClientEncryptedIdState>
+      client_encrypted_id_to_state;
+  client_encrypted_id_to_state.reserve(plaintext_ids_.size());
+  // Encrypt the plaintext ids with per-ID ephemeral keys (or the testing key).
   for (const auto& plaintext_id : plaintext_ids_) {
     std::string whole_id = HashRlwePlaintextId(plaintext_id);
-    auto client_encrypted_id = ec_cipher_->Encrypt(whole_id);
+    std::optional<::private_join_and_compute::BigNum> ephemeral_key;
+    absl::StatusOr<std::string> client_encrypted_id;
+    if (use_ephemeral_keys_) {
+      ephemeral_key = ec_cipher_->GeneratePrivateKey();
+      client_encrypted_id = ec_cipher_->Encrypt(whole_id, *ephemeral_key);
+    } else {
+      client_encrypted_id = ec_cipher_->Encrypt(whole_id);
+    }
     if (!client_encrypted_id.ok()) {
       return client_encrypted_id.status();
     }
-    *request.add_encrypted_ids() = client_encrypted_id.value();
+    *request.add_encrypted_ids() = *client_encrypted_id;
 
-    // Populate the map of client encrypted id to plaintext id.
-    client_encrypted_id_to_plaintext_id_[client_encrypted_id.value()] =
-        plaintext_id;
+    client_encrypted_id_to_state.insert_or_assign(
+        *std::move(client_encrypted_id),
+        ClientEncryptedIdState{.plaintext_id = plaintext_id,
+                               .ephemeral_key = std::move(ephemeral_key)});
   }
+  client_encrypted_id_to_state_ = std::move(client_encrypted_id_to_state);
+  oprf_request_created_ = true;
   return request;
 }
 
@@ -186,11 +206,11 @@ absl::Status PrivateMembershipRlweClient::ValidateOprfResponse(
 
   // Check number of responses.
   if (oprf_response.doubly_encrypted_ids_size() <
-      client_encrypted_id_to_plaintext_id_.size()) {
+      client_encrypted_id_to_state_.size()) {
     return absl::InvalidArgumentError(
         "OPRF response missing a response to a requested ID.");
   } else if (oprf_response.doubly_encrypted_ids_size() >
-             client_encrypted_id_to_plaintext_id_.size()) {
+             client_encrypted_id_to_state_.size()) {
     return absl::InvalidArgumentError(
         "OPRF response contains too many responses.");
   }
@@ -230,7 +250,8 @@ PrivateMembershipRlweClient::CreateQueryRequest(
         doubly_encrypted_id.queried_encrypted_id();
 
     // Check validity of returned queried ID.
-    if (!client_encrypted_id_to_plaintext_id_.contains(encrypted_id)) {
+    auto it = client_encrypted_id_to_state_.find(encrypted_id);
+    if (it == client_encrypted_id_to_state_.end()) {
       return absl::InvalidArgumentError(
           "OPRF response contains a response to an erroneous encrypted ID.");
     }
@@ -246,8 +267,7 @@ PrivateMembershipRlweClient::CreateQueryRequest(
     // the response.
     if (oprf_response.hashed_buckets_parameters().hashed_bucket_id_length() >
         0) {
-      const RlwePlaintextId& plaintext_id =
-          client_encrypted_id_to_plaintext_id_[encrypted_id];
+      const RlwePlaintextId& plaintext_id = it->second.plaintext_id;
       RLWE_ASSIGN_OR_RETURN(
           HashedBucketId hashed_bucket_id,
           HashedBucketId::Create(plaintext_id,
@@ -258,8 +278,8 @@ PrivateMembershipRlweClient::CreateQueryRequest(
 
     // Decrypt doubly encrypted id to retrieve id encrypted only by the server
     // key.
-    auto server_encrypted_id =
-        ec_cipher_->Decrypt(doubly_encrypted_id.doubly_encrypted_id());
+    absl::StatusOr<std::string> server_encrypted_id = UnblindDoublyEncryptedId(
+        doubly_encrypted_id.doubly_encrypted_id(), it->second);
     if (!server_encrypted_id.ok()) {
       return server_encrypted_id.status();
     }
@@ -278,8 +298,7 @@ PrivateMembershipRlweClient::CreateQueryRequest(
     RLWE_ASSIGN_OR_RETURN(*single_query.mutable_pir_request(),
                           pir_client_->CreateRequest(encrypted_bucket_id));
 
-    client_encrypted_id_to_server_encrypted_id_[encrypted_id] =
-        std::move(server_encrypted_id).value();
+    it->second.server_encrypted_id = *std::move(server_encrypted_id);
 
     *request.add_queries() = single_query;
   }
@@ -294,11 +313,11 @@ absl::Status PrivateMembershipRlweClient::ValidateQueryResponse(
         query_response) const {
   // Check response length for missing responses.
   if (query_response.pir_responses_size() <
-      client_encrypted_id_to_plaintext_id_.size()) {
+      client_encrypted_id_to_state_.size()) {
     return absl::InvalidArgumentError(
         "Query response missing a response to a requested ID.");
   } else if (query_response.pir_responses_size() >
-             client_encrypted_id_to_plaintext_id_.size()) {
+             client_encrypted_id_to_state_.size()) {
     return absl::InvalidArgumentError(
         "Query response contains too many responses.");
   }
@@ -320,8 +339,9 @@ PrivateMembershipRlweClient::ProcessQueryResponse(
   RlweMembershipResponses membership_responses;
   for (const auto& pir_response : query_response.pir_responses()) {
     const std::string& encrypted_id = pir_response.queried_encrypted_id();
-    if (!client_encrypted_id_to_plaintext_id_.contains(encrypted_id) ||
-        !client_encrypted_id_to_server_encrypted_id_.contains(encrypted_id)) {
+    auto state_it = client_encrypted_id_to_state_.find(encrypted_id);
+    if (state_it == client_encrypted_id_to_state_.end() ||
+        !state_it->second.server_encrypted_id.has_value()) {
       return absl::InvalidArgumentError(
           "Query response contains a response to an erroneous encrypted ID.");
     }
@@ -352,11 +372,10 @@ PrivateMembershipRlweClient::ProcessQueryResponse(
     }
 
     // Plaintext id associated with the client encrypted id.
-    const RlwePlaintextId& plaintext_id =
-        client_encrypted_id_to_plaintext_id_[encrypted_id];
+    const RlwePlaintextId& plaintext_id = state_it->second.plaintext_id;
     // Server key encrypted id associated with the client encrypted id.
     const std::string& server_encrypted_id =
-        client_encrypted_id_to_server_encrypted_id_[encrypted_id];
+        *state_it->second.server_encrypted_id;
     RLWE_ASSIGN_OR_RETURN(auto membership, CheckMembership(server_encrypted_id,
                                                            encrypted_bucket));
     auto* response = membership_responses.add_membership_responses();
@@ -365,6 +384,16 @@ PrivateMembershipRlweClient::ProcessQueryResponse(
   }
 
   return membership_responses;
+}
+
+::rlwe::StatusOr<std::string>
+PrivateMembershipRlweClient::UnblindDoublyEncryptedId(
+    absl::string_view doubly_encrypted_id,
+    const ClientEncryptedIdState& state) {
+  if (state.ephemeral_key.has_value()) {
+    return ec_cipher_->Decrypt(doubly_encrypted_id, *state.ephemeral_key);
+  }
+  return ec_cipher_->Decrypt(doubly_encrypted_id);
 }
 
 ::rlwe::StatusOr<private_membership::MembershipResponse>
@@ -389,7 +418,7 @@ PrivateMembershipRlweClient::CheckMembership(
             std::string decrypted_value,
             private_membership::DecryptValue(
                 server_encrypted_id, encrypted_id_value_pair.encrypted_value(),
-                Cipher::Scheme::kAesCtr256WithFixedIv, &context_));
+                Cipher::Scheme::kAesCtr256WithFixedIv, context_));
         membership_response.set_value(decrypted_value);
       }
       break;

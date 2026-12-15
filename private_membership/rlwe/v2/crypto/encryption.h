@@ -119,6 +119,14 @@ absl::StatusOr<std::vector<RlweSample<CoeffType>>> GenerateRlweSamples(
     const std::vector<Polynomial<CoeffType>>& a_components,
     ::rlwe::SecurePrng& prng);
 
+template <typename CoeffType>
+absl::StatusOr<std::vector<RlweSample<CoeffType>>> GenerateRlweSamples(
+    const RlweParams<CoeffType>& params,
+    const NttPolynomial& secret_key_ntt,
+    const std::vector<Polynomial<CoeffType>>& a_components,
+    ::rlwe::SecurePrng& prng,
+    const Context& ctx);
+
 // Represents an RLWE Ciphertext (a, b).
 //
 // `a` is the uniformly random polynomial from the RLWE sample.
@@ -180,10 +188,24 @@ absl::StatusOr<std::vector<CoeffType>> Decrypt(
     const Polynomial<CoeffType>& secret_key);
 
 template <typename CoeffType>
+absl::StatusOr<std::vector<CoeffType>> Decrypt(
+    const RlweParams<CoeffType>& params, CoeffType plaintext_modulus,
+    const RlweCiphertext<CoeffType>& ciphertext,
+    const NttPolynomial& secret_key_ntt,
+    const Context& ctx);
+
+template <typename CoeffType>
 absl::StatusOr<std::vector<CoeffType>> DecryptAfterModulusSwitch(
     const RlweParams<CoeffType>& params, CoeffType plaintext_modulus,
     const RlweCiphertext<CoeffType>& ciphertext,
     const Polynomial<CoeffType>& secret_key);
+
+template <typename CoeffType>
+absl::StatusOr<std::vector<CoeffType>> DecryptAfterModulusSwitch(
+    const RlweParams<CoeffType>& params, CoeffType plaintext_modulus,
+    const RlweCiphertext<CoeffType>& ciphertext,
+    const NttPolynomial& secret_key_ntt,
+    const Context& ctx);
 
 // Encrypts a gadget ciphertext based on a set of independent RLWE samples.
 //

@@ -10,6 +10,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include <openssl/aead.h>
 #include <openssl/base.h>
 #include <openssl/cipher.h>
@@ -65,7 +66,8 @@ absl::StatusOr<std::string> AesGcm256::Encrypt(
   size_t output_length = 0;
   if (1 != EVP_AEAD_CTX_seal(
                ctx_.get(),
-               reinterpret_cast<uint8_t*>(ciphertext.data() + kNonceSize),
+               reinterpret_cast<uint8_t*>(
+                   absl::MakeSpan(ciphertext).subspan(kNonceSize).data()),
                &output_length, max_output_length,
                reinterpret_cast<uint8_t*>(ciphertext.data()), kNonceSize,
                reinterpret_cast<const uint8_t*>(plaintext.data()),

@@ -25,7 +25,6 @@ cc_library(
         "@com_github_google_private_join_and_compute//private_join_and_compute/crypto:bn_util",
         "@com_github_google_private_join_and_compute//private_join_and_compute/crypto:ec_commutative_cipher",
         "@com_github_google_shell//shell_encryption:error_params",
-        "@com_github_google_shell//shell_encryption:montgomery",
         "@com_github_google_shell//shell_encryption:ntt_parameters",
         "@com_github_google_shell//shell_encryption:polynomial",
         "@com_github_google_shell//shell_encryption:statusor_fork",

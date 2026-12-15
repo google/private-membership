@@ -15,12 +15,15 @@
 #ifndef PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_GF128_H_
 #define PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_GF128_H_
 
+#if defined(__x86_64__) || defined(_M_X64)
 #include <emmintrin.h>
 #include <smmintrin.h>
-#include <stdint.h>
 #include <wmmintrin.h>
+#endif
+#include <stdint.h>
 
 #include <array>
+#include <cstring>
 #include <ostream>
 #include <random>
 #include <string>
@@ -45,26 +48,65 @@ namespace oram_okvs::okvs {
 // - Inversion: Constant-time field inversion via Fermat's Little Theorem /
 //   Itoh-Tsujii addition chain (a^(2^128 - 2)).
 // - Division: a * b^(-1).
+namespace internal {
+
+inline void Clmul64(uint64_t a, uint64_t b, uint64_t& r_low, uint64_t& r_high) {
+  r_low = 0;
+  r_high = 0;
+  if (a == 0 || b == 0) return;
+  if (__builtin_popcountll(a) < __builtin_popcountll(b)) {
+    std::swap(a, b);
+  }
+  while (b != 0) {
+    int i = __builtin_ctzll(b);
+    r_low ^= (a << i);
+    if (i > 0) {
+      r_high ^= (a >> (64 - i));
+    }
+    b &= (b - 1);
+  }
+}
+
+inline void Reduce256(uint64_t p3, uint64_t p2, uint64_t p1, uint64_t p0,
+                      uint64_t& r_high, uint64_t& r_low) {
+  constexpr uint64_t kMod = 0x87ULL;
+  // Step 1: reduce p3
+  uint64_t t1_low = 0, t1_high = 0;
+  Clmul64(p3, kMod, t1_low, t1_high);
+  p1 ^= t1_low;
+  p2 ^= t1_high;
+
+  // Step 2: reduce p2
+  uint64_t t2_low = 0, t2_high = 0;
+  Clmul64(p2, kMod, t2_low, t2_high);
+  r_low = p0 ^ t2_low;
+  r_high = p1 ^ t2_high;
+}
+
+}  // namespace internal
+
 class Gf128 {
  public:
   // Default constructor: creates field element 0.
-  Gf128() : value_(_mm_setzero_si128()) {}
+  Gf128() : low_(0), high_(0) {}
 
   // Constructs from a 64-bit unsigned integer (low 64 bits).
-  explicit Gf128(uint64_t low)
-      : value_(_mm_set_epi64x(0, static_cast<int64_t>(low))) {}
+  explicit Gf128(uint64_t low) : low_(low), high_(0) {}
 
   // Constructs from high and low 64-bit words.
-  Gf128(uint64_t high, uint64_t low)
-      : value_(_mm_set_epi64x(static_cast<int64_t>(high),
-                              static_cast<int64_t>(low))) {}
+  Gf128(uint64_t high, uint64_t low) : low_(low), high_(high) {}
 
+#if defined(__x86_64__) || defined(_M_X64)
   // Constructs from __m128i intrinsic register.
-  explicit Gf128(__m128i val) : value_(val) {}
+  explicit Gf128(__m128i val) {
+    low_ = static_cast<uint64_t>(_mm_cvtsi128_si64(val));
+    high_ = static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_srli_si128(val, 8)));
+  }
+#endif
 
   // Constructs from absl::uint128.
   explicit Gf128(absl::uint128 val)
-      : Gf128(absl::Uint128High64(val), absl::Uint128Low64(val)) {}
+      : low_(absl::Uint128Low64(val)), high_(absl::Uint128High64(val)) {}
 
   // Constructs from raw byte array or string_view (at least 16 bytes, or
   // 0-padded).
@@ -72,7 +114,23 @@ class Gf128 {
 
   // Constructs from 16-byte std::array.
   explicit Gf128(const std::array<uint8_t, 16>& bytes) {
-    value_ = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes.data()));
+    std::memcpy(&low_, bytes.data(), 8);
+    std::memcpy(&high_, bytes.data() + 8, 8);
+  }
+
+  // Load from raw memory (16 bytes).
+  static Gf128 Load(const void* ptr) {
+    uint64_t low = 0;
+    uint64_t high = 0;
+    std::memcpy(&low, ptr, 8);
+    std::memcpy(&high, static_cast<const char*>(ptr) + 8, 8);
+    return Gf128(high, low);
+  }
+
+  // Store to raw memory (16 bytes).
+  void Store(void* ptr) const {
+    std::memcpy(ptr, &low_, 8);
+    std::memcpy(static_cast<char*>(ptr) + 8, &high_, 8);
   }
 
   // Factory methods.
@@ -95,69 +153,73 @@ class Gf128 {
   }
 
   // Element state checks.
-  bool IsZero() const { return _mm_testz_si128(value_, value_) != 0; }
+  bool IsZero() const { return (low_ | high_) == 0; }
 
-  bool IsOne() const { return *this == One(); }
+  bool IsOne() const { return low_ == 1 && high_ == 0; }
 
   // Accessors and conversions.
-  __m128i to_m128i() const { return value_; }
-  explicit operator __m128i() const { return value_; }
-
-  uint64_t low64() const {
-    return static_cast<uint64_t>(_mm_cvtsi128_si64(value_));
+#if defined(__x86_64__) || defined(_M_X64)
+  __m128i to_m128i() const {
+    return _mm_set_epi64x(static_cast<int64_t>(high_),
+                          static_cast<int64_t>(low_));
   }
+  explicit operator __m128i() const { return to_m128i(); }
+#endif
 
-  uint64_t high64() const {
-    return static_cast<uint64_t>(_mm_cvtsi128_si64(_mm_srli_si128(value_, 8)));
-  }
+  uint64_t low64() const { return low_; }
 
-  absl::uint128 to_uint128() const {
-    return absl::MakeUint128(high64(), low64());
-  }
+  uint64_t high64() const { return high_; }
+
+  absl::uint128 to_uint128() const { return absl::MakeUint128(high_, low_); }
 
   explicit operator absl::uint128() const { return to_uint128(); }
 
   std::string ToHexString() const {
-    return absl::StrFormat("%016x%016x", high64(), low64());
+    return absl::StrFormat("%016x%016x", high_, low_);
   }
 
   std::string ToBytes() const {
     std::string s(16, '\0');
-    _mm_storeu_si128(reinterpret_cast<__m128i*>(s.data()), value_);
+    std::memcpy(s.data(), &low_, 8);
+    std::memcpy(s.data() + 8, &high_, 8);
     return s;
   }
 
   std::array<uint8_t, 16> ToByteArray() const {
     std::array<uint8_t, 16> arr;
-    _mm_storeu_si128(reinterpret_cast<__m128i*>(arr.data()), value_);
+    std::memcpy(arr.data(), &low_, 8);
+    std::memcpy(arr.data() + 8, &high_, 8);
     return arr;
   }
 
   // Field addition and subtraction (both are bitwise XOR in characteristic 2).
   Gf128 operator+(const Gf128& other) const {
-    return Gf128(_mm_xor_si128(value_, other.value_));
+    return Gf128(high_ ^ other.high_, low_ ^ other.low_);
   }
 
   Gf128 operator-(const Gf128& other) const {
-    return Gf128(_mm_xor_si128(value_, other.value_));
+    return Gf128(high_ ^ other.high_, low_ ^ other.low_);
   }
 
   Gf128 operator^(const Gf128& other) const {
-    return Gf128(_mm_xor_si128(value_, other.value_));
+    return Gf128(high_ ^ other.high_, low_ ^ other.low_);
   }
 
   Gf128& operator+=(const Gf128& other) {
-    value_ = _mm_xor_si128(value_, other.value_);
+    high_ ^= other.high_;
+    low_ ^= other.low_;
     return *this;
   }
 
   Gf128& operator-=(const Gf128& other) {
-    value_ = _mm_xor_si128(value_, other.value_);
+    high_ ^= other.high_;
+    low_ ^= other.low_;
     return *this;
   }
 
   Gf128& operator^=(const Gf128& other) {
-    value_ = _mm_xor_si128(value_, other.value_);
+    high_ ^= other.high_;
+    low_ ^= other.low_;
     return *this;
   }
 
@@ -188,16 +250,14 @@ class Gf128 {
 
   // Equality and ordering.
   bool operator==(const Gf128& other) const {
-    __m128i neq = _mm_xor_si128(value_, other.value_);
-    return _mm_testz_si128(neq, neq) != 0;
+    return low_ == other.low_ && high_ == other.high_;
   }
 
   bool operator!=(const Gf128& other) const { return !(*this == other); }
 
   bool operator<(const Gf128& other) const {
-    uint64_t h1 = high64(), h2 = other.high64();
-    if (h1 != h2) return h1 < h2;
-    return low64() < other.low64();
+    if (high_ != other.high_) return high_ < other.high_;
+    return low_ < other.low_;
   }
 
   // AbslHashValue support.
@@ -212,7 +272,8 @@ class Gf128 {
   }
 
  private:
-  __m128i value_;
+  uint64_t low_ = 0;
+  uint64_t high_ = 0;
 
   static constexpr uint64_t kModulus = 0x87ULL;
 };
@@ -220,8 +281,9 @@ class Gf128 {
 // ================= Inline implementations =================
 
 inline Gf128 Gf128::operator*(const Gf128& other) const {
-  const __m128i a = value_;
-  const __m128i b = other.value_;
+#if defined(__x86_64__) && defined(__PCLMUL__)
+  const __m128i a = to_m128i();
+  const __m128i b = other.to_m128i();
   const __m128i modulus = _mm_set_epi64x(0, static_cast<int64_t>(kModulus));
 
   __m128i mul256_high = _mm_clmulepi64_si128(a, b, 0x11);
@@ -243,10 +305,34 @@ inline Gf128 Gf128::operator*(const Gf128& other) const {
   mul256_low = _mm_xor_si128(mul256_low, tmp);
 
   return Gf128(mul256_low);
+#else
+  uint64_t c00_l = 0, c00_h = 0;
+  uint64_t c11_l = 0, c11_h = 0;
+  uint64_t c01_l = 0, c01_h = 0;
+  uint64_t c10_l = 0, c10_h = 0;
+
+  internal::Clmul64(low_, other.low_, c00_l, c00_h);
+  internal::Clmul64(high_, other.high_, c11_l, c11_h);
+  internal::Clmul64(low_, other.high_, c01_l, c01_h);
+  internal::Clmul64(high_, other.low_, c10_l, c10_h);
+
+  uint64_t m_l = c01_l ^ c10_l;
+  uint64_t m_h = c01_h ^ c10_h;
+
+  uint64_t p0 = c00_l;
+  uint64_t p1 = c00_h ^ m_l;
+  uint64_t p2 = c11_l ^ m_h;
+  uint64_t p3 = c11_h;
+
+  uint64_t r_high = 0, r_low = 0;
+  internal::Reduce256(p3, p2, p1, p0, r_high, r_low);
+  return Gf128(r_high, r_low);
+#endif
 }
 
 inline Gf128 Gf128::Square() const {
-  const __m128i a = value_;
+#if defined(__x86_64__) && defined(__PCLMUL__)
+  const __m128i a = to_m128i();
   const __m128i modulus = _mm_set_epi64x(0, static_cast<int64_t>(kModulus));
 
   // In GF(2)[x], (a1*x^64 + a0)^2 = a1^2 * x^128 + a0^2 (no middle cross
@@ -264,6 +350,22 @@ inline Gf128 Gf128::Square() const {
   mul256_low = _mm_xor_si128(mul256_low, tmp);
 
   return Gf128(mul256_low);
+#else
+  uint64_t c00_l = 0, c00_h = 0;
+  uint64_t c11_l = 0, c11_h = 0;
+
+  internal::Clmul64(low_, low_, c00_l, c00_h);
+  internal::Clmul64(high_, high_, c11_l, c11_h);
+
+  uint64_t p0 = c00_l;
+  uint64_t p1 = c00_h;
+  uint64_t p2 = c11_l;
+  uint64_t p3 = c11_h;
+
+  uint64_t r_high = 0, r_low = 0;
+  internal::Reduce256(p3, p2, p1, p0, r_high, r_low);
+  return Gf128(r_high, r_low);
+#endif
 }
 
 }  // namespace oram_okvs::okvs

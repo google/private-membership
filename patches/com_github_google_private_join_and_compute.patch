@@ -1,13 +1,15 @@
 diff -urN pjc_orig/private_join_and_compute/BUILD pjc_mod/private_join_and_compute/BUILD
---- pjc_orig/private_join_and_compute/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-@@ -43,7 +45,7 @@
+--- pjc_orig/private_join_and_compute/BUILD	2026-12-12 08:55:33.000000000 +0000
++++ pjc_mod/private_join_and_compute/BUILD	2026-12-14 15:54:01.904602319 +0000
+@@ -13,6 +13,7 @@
+ # limitations under the License.
+ 
+ load("@com_github_grpc_grpc//bazel:grpc_build_system.bzl", "grpc_proto_library")
++load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+ 
+ package(default_visibility = ["//visibility:public"])
+ 
+@@ -43,7 +44,7 @@
      deps = [
          ":private_join_and_compute_proto",
          "//private_join_and_compute/util:status_includes",
@@ -16,18 +18,38 @@ diff -urN pjc_orig/private_join_and_compute/BUILD pjc_mod/private_join_and_compu
      ],
  )
  
-@@ -109,8 +111,8 @@
+@@ -72,7 +73,7 @@
+         "//private_join_and_compute/crypto:openssl_includes",
+         "//private_join_and_compute/crypto:paillier",
+         "//private_join_and_compute/util:status_includes",
+-        "@abseil-cpp//absl/memory",
++        "@com_google_absl//absl/memory",
+     ],
+ )
+ 
+@@ -101,7 +102,7 @@
+         "//private_join_and_compute/crypto:openssl_includes",
+         "//private_join_and_compute/crypto:paillier",
+         "//private_join_and_compute/util:status_includes",
+-        "@abseil-cpp//absl/memory",
++        "@com_google_absl//absl/memory",
+     ],
+ )
+ 
+@@ -113,9 +114,9 @@
          ":match_proto",
          "//private_join_and_compute/crypto:bn_util",
          "//private_join_and_compute/util:status_includes",
 -        "@abseil-cpp//absl/container:btree",
 -        "@abseil-cpp//absl/strings",
+-        "@abseil-cpp//absl/types:span",
 +        "@com_google_absl//absl/container:btree",
 +        "@com_google_absl//absl/strings",
++        "@com_google_absl//absl/types:span",
      ],
  )
  
-@@ -119,10 +121,10 @@
+@@ -124,10 +125,10 @@
      srcs = ["generate_dummy_data.cc"],
      deps = [
          ":data_util",
@@ -42,7 +64,7 @@ diff -urN pjc_orig/private_join_and_compute/BUILD pjc_mod/private_join_and_compu
      ],
  )
  
-@@ -148,9 +150,9 @@
+@@ -153,9 +154,9 @@
          ":private_join_and_compute_rpc_impl",
          ":protocol_server",
          ":server_impl",
@@ -55,7 +77,7 @@ diff -urN pjc_orig/private_join_and_compute/BUILD pjc_mod/private_join_and_compu
          "@com_github_grpc_grpc//:grpc",
          "@com_github_grpc_grpc//:grpc++",
      ],
-@@ -164,10 +166,10 @@
+@@ -169,10 +170,10 @@
          ":data_util",
          ":private_join_and_compute_proto",
          ":protocol_client",
@@ -71,31 +93,37 @@ diff -urN pjc_orig/private_join_and_compute/BUILD pjc_mod/private_join_and_compu
          "@com_github_grpc_grpc//:grpc++",
      ],
 diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_and_compute/crypto/BUILD
---- pjc_orig/private_join_and_compute/crypto/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/crypto/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-@@ -32,7 +34,7 @@
+--- pjc_orig/private_join_and_compute/crypto/BUILD	2026-12-12 08:55:33.000000000 +0000
++++ pjc_mod/private_join_and_compute/crypto/BUILD	2026-12-14 15:54:01.905426145 +0000
+@@ -15,6 +15,7 @@
+ # Build file for crypto folder in open-source Private Join and Compute.
+ 
+ load("@com_github_grpc_grpc//bazel:grpc_build_system.bzl", "grpc_proto_library")
++load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+ 
+ package(default_visibility = ["//visibility:public"])
+ 
+@@ -32,8 +33,8 @@
      hdrs = ["openssl_init.h"],
      deps = [
          ":openssl_includes",
 -        "@abseil-cpp//absl/log",
+-        "@abseil-cpp//absl/log:check",
 +        "@com_google_absl//absl/log",
++        "@com_google_absl//absl/log:check",
          "@boringssl//:ssl",
      ],
  )
-@@ -51,10 +53,10 @@
+@@ -52,11 +53,11 @@
          ":openssl_includes",
          ":openssl_init",
          "//private_join_and_compute/util:status_includes",
+-        "@abseil-cpp//absl/base",
 -        "@abseil-cpp//absl/flags:flag",
 -        "@abseil-cpp//absl/log",
 -        "@abseil-cpp//absl/log:check",
 -        "@abseil-cpp//absl/strings",
++        "@com_google_absl//absl/base",
 +        "@com_google_absl//absl/flags:flag",
 +        "@com_google_absl//absl/log",
 +        "@com_google_absl//absl/log:check",
@@ -103,7 +131,7 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -69,9 +71,9 @@
+@@ -71,9 +72,9 @@
      deps = [
          ":bn_util",
          ":openssl_includes",
@@ -116,7 +144,7 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -89,9 +91,9 @@
+@@ -91,9 +92,9 @@
          ":bn_util",
          ":openssl_includes",
          "//private_join_and_compute/util:status_includes",
@@ -129,18 +157,22 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -107,8 +109,8 @@
+@@ -109,10 +110,10 @@
          ":bn_util",
          ":ec_util",
          "//private_join_and_compute/util:status_includes",
 -        "@abseil-cpp//absl/log",
+-        "@abseil-cpp//absl/log:check",
 -        "@abseil-cpp//absl/memory",
+-        "@abseil-cpp//absl/types:span",
 +        "@com_google_absl//absl/log",
++        "@com_google_absl//absl/log:check",
 +        "@com_google_absl//absl/memory",
++        "@com_google_absl//absl/types:span",
      ],
  )
  
-@@ -125,8 +127,8 @@
+@@ -129,8 +130,8 @@
          ":ec_util",
          ":elgamal",
          "//private_join_and_compute/util:status_includes",
@@ -151,7 +183,7 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -143,8 +145,8 @@
+@@ -147,8 +148,8 @@
          ":ec_commutative_cipher",
          ":ec_util",
          "//private_join_and_compute/util:status_includes",
@@ -162,9 +194,9 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -161,9 +163,9 @@
-         ":ec_util",
+@@ -166,9 +167,9 @@
          ":elgamal",
+         ":openssl_includes",
          "//private_join_and_compute/util:status_includes",
 -        "@abseil-cpp//absl/log",
 -        "@abseil-cpp//absl/log:check",
@@ -175,29 +207,42 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -179,9 +181,9 @@
+@@ -184,10 +185,10 @@
          ":bn_util",
          ":mont_mul",
          "//private_join_and_compute/util:status_includes",
 -        "@abseil-cpp//absl/base",
+-        "@abseil-cpp//absl/flags:flag",
 -        "@abseil-cpp//absl/log",
 -        "@abseil-cpp//absl/strings",
 +        "@com_google_absl//absl/base",
++        "@com_google_absl//absl/flags:flag",
 +        "@com_google_absl//absl/log",
 +        "@com_google_absl//absl/strings",
      ],
  )
  
-@@ -200,7 +202,7 @@
+@@ -206,8 +207,8 @@
          ":mont_mul",
          ":paillier",
          "//private_join_and_compute/util:status_includes",
+-        "@abseil-cpp//absl/memory",
 -        "@abseil-cpp//absl/strings",
++        "@com_google_absl//absl/memory",
 +        "@com_google_absl//absl/strings",
      ],
  )
  
-@@ -228,7 +230,7 @@
+@@ -221,7 +222,7 @@
+         ":simultaneous_fixed_bases_exp",
+         "//private_join_and_compute/util:status_includes",
+         "//private_join_and_compute/util:status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -235,7 +236,7 @@
      ],
      deps = [
          ":bn_util",
@@ -206,7 +251,7 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
      ],
  )
  
-@@ -251,10 +253,10 @@
+@@ -258,11 +259,11 @@
          ":paillier_proto",
          ":two_modulus_crt",
          "//private_join_and_compute/util:status_includes",
@@ -214,59 +259,81 @@ diff -urN pjc_orig/private_join_and_compute/crypto/BUILD pjc_mod/private_join_an
 -        "@abseil-cpp//absl/log",
 -        "@abseil-cpp//absl/log:check",
 -        "@abseil-cpp//absl/strings",
+-        "@abseil-cpp//absl/types:span",
 +        "@com_google_absl//absl/container:node_hash_map",
 +        "@com_google_absl//absl/log",
 +        "@com_google_absl//absl/log:check",
 +        "@com_google_absl//absl/strings",
++        "@com_google_absl//absl/types:span",
      ],
  )
  
-@@ -271,7 +273,7 @@
+@@ -279,8 +280,8 @@
          ":ec_util",
          ":elgamal",
          "//private_join_and_compute/util:status_includes",
+-        "@abseil-cpp//absl/memory",
 -        "@abseil-cpp//absl/strings",
++        "@com_google_absl//absl/memory",
 +        "@com_google_absl//absl/strings",
      ],
  )
  
-@@ -290,7 +292,7 @@
+@@ -299,8 +300,8 @@
          "//private_join_and_compute/crypto/proto:camenisch_shoup_cc_proto",
          "//private_join_and_compute/crypto/proto:proto_util",
          "//private_join_and_compute/util:status_includes",
 -        "@abseil-cpp//absl/strings",
+-        "@abseil-cpp//absl/types:span",
 +        "@com_google_absl//absl/strings",
++        "@com_google_absl//absl/types:span",
      ],
  )
  
-@@ -325,7 +327,7 @@
+@@ -316,7 +317,7 @@
+         "//private_join_and_compute/crypto/proto:proto_util",
+         "//private_join_and_compute/util:status_includes",
+         "//private_join_and_compute/util:status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -335,8 +336,8 @@
          "//private_join_and_compute/crypto/proto:pedersen_cc_proto",
          "//private_join_and_compute/crypto/proto:proto_util",
          "//private_join_and_compute/util:status_includes",
 -        "@abseil-cpp//absl/strings",
+-        "@abseil-cpp//absl/types:span",
 +        "@com_google_absl//absl/strings",
++        "@com_google_absl//absl/types:span",
+     ],
+ )
+ 
+@@ -352,7 +353,7 @@
+         "//private_join_and_compute/crypto/proto:proto_util",
+         "//private_join_and_compute/util:status_includes",
+         "//private_join_and_compute/util:status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
      ],
  )
  
 diff -urN pjc_orig/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD pjc_mod/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD
---- pjc_orig/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-@@ -14,7 +16,7 @@
+--- pjc_orig/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD	2026-12-12 08:55:33.000000000 +0000
++++ pjc_mod/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD	2026-12-14 15:54:01.906219505 +0000
+@@ -14,8 +14,8 @@
  
  # Implementation of Dodis-Yampolskiy VRF and OPRF.
  
+-load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 -load("@protobuf//bazel:proto_library.bzl", "proto_library")
++load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 +load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
  load("@rules_cc//cc:cc_library.bzl", "cc_library")
  load("@rules_cc//cc:cc_test.bzl", "cc_test")
- load("@rules_cc//cc:defs.bzl", "cc_library")
-@@ -52,8 +54,8 @@
+ 
+@@ -52,8 +52,8 @@
          "//private_join_and_compute/crypto:ec_util",
          "//private_join_and_compute/crypto:pedersen_over_zn",
          "//private_join_and_compute/crypto/proto:proto_util",
@@ -277,7 +344,16 @@ diff -urN pjc_orig/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD pj
      ],
  )
  
-@@ -109,8 +111,8 @@
+@@ -71,7 +71,7 @@
+         "//private_join_and_compute/crypto/proto:pedersen_cc_proto",
+         "//private_join_and_compute/crypto/proto:proto_util",
+         "//private_join_and_compute/util:status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -109,8 +109,8 @@
          "//private_join_and_compute/crypto/proto:camenisch_shoup_cc_proto",
          "//private_join_and_compute/crypto/proto:ec_point_cc_proto",
          "//private_join_and_compute/crypto/proto:proto_util",
@@ -288,101 +364,105 @@ diff -urN pjc_orig/private_join_and_compute/crypto/dodis_yampolskiy_prf/BUILD pj
      ],
  )
  
+@@ -133,6 +133,6 @@
+         "//private_join_and_compute/crypto/proto:pedersen_cc_proto",
+         "//private_join_and_compute/crypto/proto:proto_util",
+         "//private_join_and_compute/util:status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
 diff -urN pjc_orig/private_join_and_compute/crypto/proto/BUILD pjc_mod/private_join_and_compute/crypto/proto/BUILD
---- pjc_orig/private_join_and_compute/crypto/proto/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/crypto/proto/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-@@ -12,7 +14,7 @@
+--- pjc_orig/private_join_and_compute/crypto/proto/BUILD	2026-12-12 08:55:33.000000000 +0000
++++ pjc_mod/private_join_and_compute/crypto/proto/BUILD	2026-12-14 15:54:01.906917260 +0000
+@@ -12,8 +12,8 @@
  # See the License for the specific language governing permissions and
  # limitations under the License.
  
+-load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 -load("@protobuf//bazel:proto_library.bzl", "proto_library")
++load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 +load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
  load("@rules_cc//cc:cc_library.bzl", "cc_library")
  load("@rules_cc//cc:cc_test.bzl", "cc_test")
- load("@rules_cc//cc:defs.bzl", "cc_library")
-diff -urN pjc_orig/private_join_and_compute/py/BUILD pjc_mod/private_join_and_compute/py/BUILD
---- pjc_orig/private_join_and_compute/py/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/py/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-diff -urN pjc_orig/private_join_and_compute/py/ciphers/BUILD pjc_mod/private_join_and_compute/py/ciphers/BUILD
---- pjc_orig/private_join_and_compute/py/ciphers/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/py/ciphers/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-diff -urN pjc_orig/private_join_and_compute/py/crypto_util/BUILD pjc_mod/private_join_and_compute/py/crypto_util/BUILD
---- pjc_orig/private_join_and_compute/py/crypto_util/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/py/crypto_util/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-diff -urN pjc_orig/private_join_and_compute/py/requirements/BUILD pjc_mod/private_join_and_compute/py/requirements/BUILD
---- pjc_orig/private_join_and_compute/py/requirements/BUILD	2026-05-29 16:14:36.000000000 +0000
-+++ pjc_mod/private_join_and_compute/py/requirements/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
+ 
+@@ -73,7 +73,7 @@
+         "//private_join_and_compute/crypto:bn_util",
+         "//private_join_and_compute/crypto:ec_util",
+         "//private_join_and_compute/util:status_includes",
+-        "@protobuf",
++        "@com_google_protobuf//:protobuf",
+     ],
+ )
+ 
+@@ -91,6 +91,6 @@
+         "//private_join_and_compute/crypto:pedersen_over_zn",
+         "//private_join_and_compute/util:status_includes",
+         "//private_join_and_compute/util:status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
 diff -urN pjc_orig/private_join_and_compute/util/BUILD pjc_mod/private_join_and_compute/util/BUILD
---- pjc_orig/private_join_and_compute/util/BUILD	2026-05-29 16:14:35.000000000 +0000
-+++ pjc_mod/private_join_and_compute/util/BUILD	2026-05-29 16:14:37.000000000 +0000
-@@ -1,3 +1,5 @@
-+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "cc_binary")
-+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
- # Copyright 2019 Google LLC.
- #
- # Licensed under the Apache License, Version 2.0 (the "License");
-@@ -31,9 +33,9 @@
+--- pjc_orig/private_join_and_compute/util/BUILD	2026-12-12 08:55:33.000000000 +0000
++++ pjc_mod/private_join_and_compute/util/BUILD	2026-12-14 15:54:01.907761614 +0000
+@@ -15,6 +15,7 @@
+ # Build file for util folder in open-source Private Join and Compute.
+ 
+ load("@com_github_grpc_grpc//bazel:grpc_build_system.bzl", "grpc_proto_library")
++load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+ 
+ package(
+     default_visibility = ["//visibility:public"],
+@@ -31,10 +32,10 @@
          "status_macros.h",
      ],
      deps = [
+-        "@abseil-cpp//absl/base",
 -        "@abseil-cpp//absl/status",
 -        "@abseil-cpp//absl/status:statusor",
 -        "@protobuf//:protobuf_lite",
++        "@com_google_absl//absl/base",
 +        "@com_google_absl//absl/status",
 +        "@com_google_absl//absl/status:statusor",
 +        "@com_google_protobuf//:protobuf_lite",
      ],
  )
  
-@@ -46,7 +48,7 @@
+@@ -47,8 +48,8 @@
      ],
      deps = [
          ":status_includes",
 -        "@abseil-cpp//absl/strings",
+-        "@googletest//:gtest",
 +        "@com_google_absl//absl/strings",
-         "@googletest//:gtest",
-     ],
- )
-@@ -62,7 +64,7 @@
-     ],
-     deps = [
-         ":status_includes",
--        "@abseil-cpp//absl/strings",
-+        "@com_google_absl//absl/strings",
++        "@com_github_google_googletest//:gtest",
      ],
  )
  
-@@ -89,8 +91,8 @@
+@@ -63,8 +64,8 @@
+     ],
+     deps = [
+         ":status_includes",
+-        "@abseil-cpp//absl/strings",
+-        "@abseil-cpp//absl/time",
++        "@com_google_absl//absl/strings",
++        "@com_google_absl//absl/time",
+     ],
+ )
+ 
+@@ -76,8 +77,8 @@
+     ],
+     deps = [
+         ":file",
+-        "@abseil-cpp//absl/time",
+-        "@googletest//:gtest_main",
++        "@com_google_absl//absl/time",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -92,8 +93,8 @@
      deps = [
          ":recordio",
          ":status_includes",
@@ -393,37 +473,52 @@ diff -urN pjc_orig/private_join_and_compute/util/BUILD pjc_mod/private_join_and_
      ],
  )
  
-@@ -115,12 +117,12 @@
+@@ -105,7 +106,7 @@
+         ":file_test_proto",
+         ":proto_util",
+         ":status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -118,14 +119,14 @@
      deps = [
          ":file",
          ":status_includes",
+-        "@abseil-cpp//absl/base",
 -        "@abseil-cpp//absl/log",
 -        "@abseil-cpp//absl/memory",
 -        "@abseil-cpp//absl/status",
 -        "@abseil-cpp//absl/strings",
 -        "@abseil-cpp//absl/synchronization",
+-        "@abseil-cpp//absl/types:span",
 -        "@protobuf//:protobuf_lite",
++        "@com_google_absl//absl/base",
 +        "@com_google_absl//absl/log",
 +        "@com_google_absl//absl/memory",
 +        "@com_google_absl//absl/status",
 +        "@com_google_absl//absl/strings",
 +        "@com_google_absl//absl/synchronization",
++        "@com_google_absl//absl/types:span",
 +        "@com_google_protobuf//:protobuf_lite",
      ],
  )
  
-@@ -134,8 +136,8 @@
+@@ -139,9 +140,9 @@
          ":status_includes",
          ":status_testing_includes",
          "//private_join_and_compute/crypto:bn_util",
 -        "@abseil-cpp//absl/random",
 -        "@abseil-cpp//absl/strings",
+-        "@googletest//:gtest_main",
 +        "@com_google_absl//absl/random",
 +        "@com_google_absl//absl/strings",
-         "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
      ],
  )
-@@ -157,7 +159,7 @@
+ 
+@@ -162,7 +163,7 @@
          ":proto_util",
          ":recordio",
          ":status_includes",
@@ -432,16 +527,27 @@ diff -urN pjc_orig/private_join_and_compute/util/BUILD pjc_mod/private_join_and_
      ],
  )
  
-@@ -175,7 +177,7 @@
+@@ -180,8 +181,8 @@
          ":proto_util",
          ":status_testing_includes",
          ":test_proto",
 -        "@abseil-cpp//absl/strings",
+-        "@googletest//:gtest_main",
 +        "@com_google_absl//absl/strings",
-         "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
      ],
  )
-@@ -218,7 +220,7 @@
+ 
+@@ -209,7 +210,7 @@
+         "//private_join_and_compute/crypto:bn_util",
+         "//private_join_and_compute/crypto:ec_util",
+         "//private_join_and_compute/crypto:elgamal_proto",
+-        "@abseil-cpp//absl/types:span",
++        "@com_google_absl//absl/types:span",
+     ],
+ )
+ 
+@@ -224,7 +225,7 @@
          "//private_join_and_compute/crypto:bn_util",
          "//private_join_and_compute/crypto:ec_key_proto",
          "//private_join_and_compute/crypto:ec_util",
@@ -450,3 +556,29 @@ diff -urN pjc_orig/private_join_and_compute/util/BUILD pjc_mod/private_join_and_
      ],
  )
  
+@@ -234,7 +235,7 @@
+     deps = [
+         ":elgamal_proto_util",
+         ":status_testing_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -251,7 +252,7 @@
+         "//private_join_and_compute/crypto:elgamal",
+         "//private_join_and_compute/crypto:elgamal_proto",
+         "//private_join_and_compute/crypto:openssl_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )
+ 
+@@ -266,6 +267,6 @@
+         "//private_join_and_compute/crypto:ec_key_proto",
+         "//private_join_and_compute/crypto:ec_util",
+         "//private_join_and_compute/crypto:openssl_includes",
+-        "@googletest//:gtest_main",
++        "@com_github_google_googletest//:gtest_main",
+     ],
+ )

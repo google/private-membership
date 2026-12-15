@@ -39,11 +39,13 @@ inline Gf128 SquareN(Gf128 x, int n) {
 
 Gf128::Gf128(absl::string_view bytes) {
   if (bytes.size() >= 16) {
-    value_ = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes.data()));
+    std::memcpy(&low_, bytes.data(), sizeof(low_));
+    std::memcpy(&high_, bytes.data() + 8, sizeof(high_));
   } else {
     std::array<uint8_t, 16> buf = {0};
     std::memcpy(buf.data(), bytes.data(), bytes.size());
-    value_ = _mm_loadu_si128(reinterpret_cast<const __m128i*>(buf.data()));
+    std::memcpy(&low_, buf.data(), sizeof(low_));
+    std::memcpy(&high_, buf.data() + 8, sizeof(high_));
   }
 }
 

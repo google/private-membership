@@ -39,6 +39,16 @@ cc_proto_library(
     deps = [":pir_proto"],
 )
 
+X86_COPTS = select({
+    "@platforms//cpu:x86_64": [
+        "-msse4.2",
+        "-mpclmul",
+        "-mavx",
+        "-mavx2",
+    ],
+    "//conditions:default": [],
+})
+
 cc_library(
     name = "pir",
     hdrs = ["pir.h"],
@@ -54,12 +64,7 @@ cc_library(
     name = "fast_ntt",
     srcs = ["fast_ntt.cc"],
     hdrs = ["fast_ntt.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         "@com_github_google_highway//:hwy",
         "@com_github_google_shell//shell_encryption:dft_transformations",
@@ -78,12 +83,7 @@ cc_library(
 cc_test(
     name = "fast_ntt_test",
     srcs = ["fast_ntt_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         "@com_github_google_googletest//:gtest_main",
@@ -93,7 +93,6 @@ cc_test(
         "@com_github_google_shell//shell_encryption/rns:rns_context",
         "@com_github_google_shell//shell_encryption/rns:rns_modulus",
         "@com_github_google_shell//shell_encryption/rns:rns_polynomial",
-        "@com_github_google_shell//shell_encryption/testing:status_testing",
         "@com_google_absl//absl/status",
     ],
 )
@@ -111,12 +110,7 @@ cc_library(
 cc_library(
     name = "onion_pir_types",
     hdrs = ["onion_pir_types.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         ":onion_pir_params",
@@ -143,12 +137,7 @@ cc_library(
     name = "onion_pir_client",
     srcs = ["onion_pir_client.cc"],
     hdrs = ["onion_pir_client.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         ":onion_pir_params",
@@ -184,12 +173,7 @@ cc_library(
     name = "onion_pir_server",
     srcs = ["onion_pir_server.cc"],
     hdrs = ["onion_pir_server.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         ":onion_pir_params",
@@ -219,12 +203,7 @@ cc_library(
 cc_test(
     name = "onion_pir_test",
     srcs = ["onion_pir_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         ":onion_pir_client",
@@ -256,12 +235,7 @@ cc_test(
 cc_binary(
     name = "onion_pir_benchmark",
     srcs = ["onion_pir_benchmark.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         ":onion_pir_client",
@@ -282,12 +256,7 @@ cc_binary(
 cc_binary(
     name = "ntt_benchmark",
     srcs = ["ntt_benchmark.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":fast_ntt",
         "@com_github_google_benchmark//:benchmark",

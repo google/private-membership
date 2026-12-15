@@ -15,9 +15,11 @@
 #ifndef PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_POLYNOMIAL_OKVS_H_
 #define PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_POLYNOMIAL_OKVS_H_
 
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
-#include <openssl/sha.h>
 #include <wmmintrin.h>
+#endif
+#include <openssl/sha.h>
 
 #include <algorithm>
 #include <array>
@@ -125,10 +127,9 @@ inline Value MultiplyByScalar(const Value& v, Gf128 scalar) {
 
     uint8_t* ptr = result.data();
     for (size_t c = 0; c < num_chunks; ++c) {
-      __m128i word =
-          _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + c * 16));
-      __m128i prod = (Gf128(word) * scalar).to_m128i();
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(ptr + c * 16), prod);
+      Gf128 word = Gf128::Load(ptr + c * 16);
+      Gf128 prod = word * scalar;
+      prod.Store(ptr + c * 16);
     }
     return result;
   } else {
@@ -343,13 +344,10 @@ class PolynomialOkvs : public Okvs<Key, Value> {
         const uint8_t* coeff_ptr =
             reinterpret_cast<const uint8_t*>(table[k].data());
         for (size_t c = 0; c < num_chunks; ++c) {
-          __m128i word = _mm_loadu_si128(
-              reinterpret_cast<const __m128i*>(acc_ptr + c * 16));
-          __m128i prod = (Gf128(word) * x).to_m128i();
-          __m128i coeff = _mm_loadu_si128(
-              reinterpret_cast<const __m128i*>(coeff_ptr + c * 16));
-          _mm_storeu_si128(reinterpret_cast<__m128i*>(acc_ptr + c * 16),
-                           _mm_xor_si128(prod, coeff));
+          Gf128 word = Gf128::Load(acc_ptr + c * 16);
+          Gf128 coeff = Gf128::Load(coeff_ptr + c * 16);
+          Gf128 prod = (word * x) + coeff;
+          prod.Store(acc_ptr + c * 16);
         }
       }
       return acc;
@@ -436,13 +434,10 @@ class PolynomialOkvs : public Okvs<Key, Value> {
           const uint8_t* src_ptr =
               reinterpret_cast<const uint8_t*>(ys[i].data());
           for (size_t c = 0; c < num_chunks; ++c) {
-            __m128i word = _mm_loadu_si128(
-                reinterpret_cast<const __m128i*>(src_ptr + c * 16));
-            __m128i prod = (Gf128(word) * weight).to_m128i();
-            __m128i existing = _mm_loadu_si128(
-                reinterpret_cast<const __m128i*>(dst_ptr + c * 16));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_ptr + c * 16),
-                             _mm_xor_si128(existing, prod));
+            Gf128 word = Gf128::Load(src_ptr + c * 16);
+            Gf128 existing = Gf128::Load(dst_ptr + c * 16);
+            Gf128 prod = existing + (word * weight);
+            prod.Store(dst_ptr + c * 16);
           }
         } else {
           Value term = internal::MultiplyByScalar(ys[i], weight);

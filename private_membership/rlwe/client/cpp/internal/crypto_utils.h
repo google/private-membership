@@ -28,7 +28,6 @@
 
 namespace private_membership {
 
-
 // Pad to `max_byte_length` bytes.
 //
 // The returned bytes will be max_byte_length + 4 bytes long, where the first
@@ -42,11 +41,11 @@ PRIVATE_MEMBERSHIP_EXPORT absl::StatusOr<std::string> Unpad(
 
 // Hash encrypted ID.
 PRIVATE_MEMBERSHIP_EXPORT std::string HashEncryptedId(
-    absl::string_view encrypted_id, ::private_join_and_compute::Context* ctx);
+    absl::string_view encrypted_id, ::private_join_and_compute::Context& ctx);
 
 // Compute the value encryption key.
 PRIVATE_MEMBERSHIP_EXPORT absl::StatusOr<std::string> GetValueEncryptionKey(
-    absl::string_view encrypted_id, ::private_join_and_compute::Context* ctx);
+    absl::string_view encrypted_id, ::private_join_and_compute::Context& ctx);
 
 // Encrypts the value, first padding it to. The result will be
 // max_value_byte_length+4 bytes long, the first 4 bytes being an encryption of
@@ -56,17 +55,17 @@ PRIVATE_MEMBERSHIP_EXPORT absl::StatusOr<std::string> GetValueEncryptionKey(
 PRIVATE_MEMBERSHIP_EXPORT absl::StatusOr<std::string> EncryptValue(
     absl::string_view encrypted_id, absl::string_view value,
     uint32_t max_value_byte_length, Cipher::Scheme encryption_scheme,
-    ::private_join_and_compute::Context* ctx);
+    ::private_join_and_compute::Context& ctx);
 
 // Decrypt the encrypted_value using a key derived from the encrypted_id.
 PRIVATE_MEMBERSHIP_EXPORT absl::StatusOr<std::string> DecryptValue(
     absl::string_view encrypted_id, absl::string_view encrypted_value,
-    Cipher::Scheme encryption_scheme, ::private_join_and_compute::Context* ctx);
+    Cipher::Scheme encryption_scheme, ::private_join_and_compute::Context& ctx);
 
 // Decrypt the encrypted_value using the supplied key.
 PRIVATE_MEMBERSHIP_EXPORT absl::StatusOr<std::string> DecryptValueWithKey(
     absl::string_view encryption_key, absl::string_view encrypted_value,
-    Cipher::Scheme encryption_scheme, ::private_join_and_compute::Context* ctx);
+    Cipher::Scheme encryption_scheme);
 
 // Truncates the given bytes by returning the first `bit_length` leftmost bits.
 //

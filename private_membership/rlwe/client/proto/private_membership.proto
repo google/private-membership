@@ -54,6 +54,9 @@ enum EncryptionScheme {
 
   // Default encryption scheme in OPRF service.
   AES_SIV = 4;
+
+  // AES-CTR-256 with fixed IV and no length padding.
+  AES_CTR_256_WITH_FIXED_IV_NO_PADDING = 5;
 }
 
 

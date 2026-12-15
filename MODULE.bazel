@@ -3,6 +3,7 @@ module(
     version = "1.0",
 )
 
+bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "rules_cc", version = "0.2.17")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "abseil-cpp", version = "20240722.0", repo_name = "com_google_absl")
@@ -39,8 +40,9 @@ http_archive(
     name = "com_github_google_private_join_and_compute",
     patch_args = ["-p1"],
     patches = ["//patches:com_github_google_private_join_and_compute.patch"],
-    strip_prefix = "private-join-and-compute-950c5e4c88d7effe85147beb7856152f7c53394b",
-    url = "https://github.com/google/private-join-and-compute/archive/950c5e4c88d7effe85147beb7856152f7c53394b.tar.gz",
+    sha256 = "7424ab7f691c13ce98b9a6189166ac9f10f8cf80c18869e39d268f719e9554bd",
+    strip_prefix = "private-join-and-compute-1727ca6384186876cb4a9a7f6676ad70bda49eaf",
+    url = "https://github.com/google/private-join-and-compute/archive/1727ca6384186876cb4a9a7f6676ad70bda49eaf.tar.gz",
 )
 
 http_archive(

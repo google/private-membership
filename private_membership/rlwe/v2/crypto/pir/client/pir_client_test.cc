@@ -1,5 +1,7 @@
 #include "private_membership/rlwe/v2/crypto/pir/client/pir_client.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -7,12 +9,14 @@
 
 #include "private_membership/rlwe/v2/crypto/encryption.h"
 #include "private_membership/rlwe/v2/crypto/pir/pir_params.h"
+#include "private_membership/rlwe/v2/crypto/polynomial.h"
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "shell_encryption/testing/status_matchers.h"
 #include "shell_encryption/testing/status_testing.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "shell_encryption/prng/chacha_prng.h"
 #include "shell_encryption/prng/prng.h"
 
@@ -135,7 +139,7 @@ TYPED_TEST(PirClientTest, CreateRequestGeneratesValidCiphertexts) {
     int d = rlwe_params.Degree();
     int t = params.InterpolationDegree();
 
-    int expected_first_dim = params.NumEntries() / t / d;
+    int expected_first_dim = params.InterpolatedRows();
     EXPECT_EQ(request.first_dimension_query.size(), expected_first_dim);
 
     int expected_second_dim = 2 * params.PolyEvalGadgetParams().num_digits;
@@ -144,7 +148,7 @@ TYPED_TEST(PirClientTest, CreateRequestGeneratesValidCiphertexts) {
     int expected_packing = 2 * params.PackGadgetParams().num_digits;
     EXPECT_EQ(request.packing_key.size(), expected_packing);
 
-    int num_samples = params.NumEntries() / t / d;
+    int num_samples = params.NumFirstDimSamples();
     ASSERT_OK_AND_ASSIGN(
         auto a_first,
         SampleAComponents(rlwe_params, num_samples, *a_component_prng_clone));
@@ -154,10 +158,16 @@ TYPED_TEST(PirClientTest, CreateRequestGeneratesValidCiphertexts) {
     int expected_i = row_index / d;
     int expected_j = row_index % d;
 
-    for (int idx = 0; idx < request.first_dimension_query.size(); ++idx) {
-      RlweCiphertext<TypeParam> ciphertext{
-          std::move(a_first[idx]),
-          std::move(request.first_dimension_query[idx])};
+    for (int idx = 0; idx < num_samples; ++idx) {
+      int count = std::min(d, expected_first_dim - idx * d);
+      std::vector<TypeParam> b_coeffs(d, 0);
+      for (int k = 0; k < count; ++k) {
+        b_coeffs[k] = request.first_dimension_query[idx * d + k];
+      }
+      ASSERT_OK_AND_ASSIGN(auto b_poly,
+                           Polynomial<TypeParam>::Create(std::move(b_coeffs)));
+      RlweCiphertext<TypeParam> ciphertext{std::move(a_first[idx]),
+                                           std::move(b_poly)};
       ASSERT_OK_AND_ASSIGN(auto plaintext,
                            Decrypt(rlwe_params, params.PlaintextModulus(),
                                    ciphertext, client->GetSecretKey()));
@@ -166,7 +176,9 @@ TYPED_TEST(PirClientTest, CreateRequestGeneratesValidCiphertexts) {
       if (idx == expected_i) {
         expected_message[expected_j] = 1;
       }
-      EXPECT_EQ(plaintext, expected_message);
+      for (int k = 0; k < count; ++k) {
+        EXPECT_EQ(plaintext[k], expected_message[k]);
+      }
     }
   }
 }
@@ -227,7 +239,7 @@ TYPED_TEST(PirClientTest, CreateRequestForVectorSucceedsForMultiplesOfDegree) {
     ASSERT_OK_AND_ASSIGN(auto request, client->CreateRequestForVector(vec));
 
     const auto& rlwe_params = params.RlweParameters();
-    EXPECT_EQ(request.first_dimension_query.size(), num_blocks);
+    EXPECT_EQ(request.first_dimension_query.size(), num_blocks * kDegree);
     EXPECT_TRUE(request.second_dimension_query.empty());
 
     ASSERT_OK_AND_ASSIGN(
@@ -235,9 +247,13 @@ TYPED_TEST(PirClientTest, CreateRequestForVectorSucceedsForMultiplesOfDegree) {
         SampleAComponents(rlwe_params, num_blocks, *a_component_prng_clone));
 
     for (int idx = 0; idx < num_blocks; ++idx) {
-      RlweCiphertext<TypeParam> ciphertext{
-          std::move(a_first[idx]),
-          std::move(request.first_dimension_query[idx])};
+      std::vector<TypeParam> b_chunk(
+          request.first_dimension_query.begin() + idx * kDegree,
+          request.first_dimension_query.begin() + (idx + 1) * kDegree);
+      ASSERT_OK_AND_ASSIGN(auto b_poly,
+                           Polynomial<TypeParam>::Create(std::move(b_chunk)));
+      RlweCiphertext<TypeParam> ciphertext{std::move(a_first[idx]),
+                                           std::move(b_poly)};
       ASSERT_OK_AND_ASSIGN(auto plaintext,
                            Decrypt(rlwe_params, params.PlaintextModulus(),
                                    ciphertext, client->GetSecretKey()));
@@ -247,6 +263,84 @@ TYPED_TEST(PirClientTest, CreateRequestForVectorSucceedsForMultiplesOfDegree) {
       EXPECT_EQ(plaintext, expected_chunk);
     }
   }
+}
+
+// Every request from one client must use the same public "a" components, the
+// ones the server derives from its seed. Decrypting each request's
+// first-dimension query with those components recovers the selected index.
+TYPED_TEST(PirClientTest, RequestsFromOneClientReuseThePublicComponents) {
+  ASSERT_OK_AND_ASSIGN(auto params, this->CreateValidPirParams());
+  ASSERT_OK_AND_ASSIGN(auto prng_seed, ::rlwe::ChaChaPrng::GenerateSeed());
+  ASSERT_OK_AND_ASSIGN(auto a_component_prng,
+                       ::rlwe::ChaChaPrng::Create(prng_seed));
+  ASSERT_OK_AND_ASSIGN(auto a_component_prng_clone,
+                       ::rlwe::ChaChaPrng::Create(prng_seed));
+  ASSERT_OK_AND_ASSIGN(auto prng, this->CreatePrng());
+  ASSERT_OK_AND_ASSIGN(
+      auto client, PirClient<TypeParam>::Create(
+                       params, std::move(a_component_prng), std::move(prng)));
+
+  const auto& rlwe_params = params.RlweParameters();
+  const int d = rlwe_params.Degree();
+  const int t = params.InterpolationDegree();
+  const int num_samples = params.NumFirstDimSamples();
+  ASSERT_OK_AND_ASSIGN(
+      auto a_first,
+      SampleAComponents(rlwe_params, num_samples, *a_component_prng_clone));
+  ASSERT_EQ(client->GetFirstDimensionAComponents().size(), a_first.size());
+  for (int idx = 0; idx < num_samples; ++idx) {
+    EXPECT_EQ(client->GetFirstDimensionAComponents()[idx].Coeffs(),
+              a_first[idx].Coeffs());
+  }
+
+  for (int index : {0, 35, params.NumEntries() - 1}) {
+    SCOPED_TRACE(absl::StrCat("index = ", index));
+    ASSERT_OK_AND_ASSIGN(auto request, client->CreateRequest(index));
+    const int row_index = index / t;
+    for (int idx = 0; idx < num_samples; ++idx) {
+      const int count = std::min(
+          d, static_cast<int>(request.first_dimension_query.size()) - idx * d);
+      std::vector<TypeParam> b_coeffs(d, 0);
+      for (int k = 0; k < count; ++k) {
+        b_coeffs[k] = request.first_dimension_query[idx * d + k];
+      }
+      ASSERT_OK_AND_ASSIGN(auto b_poly,
+                           Polynomial<TypeParam>::Create(std::move(b_coeffs)));
+      RlweCiphertext<TypeParam> ciphertext{a_first[idx], std::move(b_poly)};
+      ASSERT_OK_AND_ASSIGN(auto plaintext,
+                           Decrypt(rlwe_params, params.PlaintextModulus(),
+                                   ciphertext, client->GetSecretKey()));
+      for (int k = 0; k < count; ++k) {
+        const TypeParam expected = (idx * d + k == row_index) ? 1 : 0;
+        EXPECT_EQ(plaintext[k], expected);
+      }
+    }
+  }
+}
+
+TYPED_TEST(PirClientTest, SecondDimensionQueryFailsForInterpolationDegreeOne) {
+  ASSERT_OK_AND_ASSIGN(auto params,
+                       this->CreateValidPirParams(/*interpolation_degree=*/1));
+  ASSERT_OK_AND_ASSIGN(
+      auto client,
+      PirClient<TypeParam>::Create(params, std::move(this->a_component_prng_),
+                                   std::move(this->prng_)));
+  EXPECT_THAT(client->CreateSecondDimensionQuery(0),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("interpolation degree > 1")));
+}
+
+TYPED_TEST(PirClientTest, CreateRequestForVectorFailsForTooLongVector) {
+  ASSERT_OK_AND_ASSIGN(auto params,
+                       this->CreateValidPirParams(/*interpolation_degree=*/1));
+  ASSERT_OK_AND_ASSIGN(
+      auto client,
+      PirClient<TypeParam>::Create(params, std::move(this->a_component_prng_),
+                                   std::move(this->prng_)));
+  std::vector<TypeParam> vec((params.NumFirstDimSamples() + 1) * kDegree, 1);
+  EXPECT_THAT(client->CreateRequestForVector(vec),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("must not exceed")));
 }
 
 }  // namespace
