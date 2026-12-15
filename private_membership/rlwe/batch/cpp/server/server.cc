@@ -680,7 +680,7 @@ absl::Status ApplyQueryToShard(
     metadata->set_shard_id(shard_query.shard_id);
     metadata->set_query_id(shard_query.query_id);
 
-    absl::c_move(*serialized_result, google::protobuf::RepeatedPtrFieldBackInserter(
+    absl::c_move(*serialized_result, google::protobuf::RepeatedFieldBackInserter(
                                          query_result->mutable_ciphertexts()));
   }
   return absl::OkStatus();

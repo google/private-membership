@@ -137,27 +137,20 @@ absl::StatusOr<std::vector<Polynomial<CoeffType>>> SampleAComponents(
 template <typename CoeffType>
 absl::StatusOr<std::vector<RlweSample<CoeffType>>> GenerateRlweSamples(
     const RlweParams<CoeffType>& params,
-    const Polynomial<CoeffType>& secret_key,
+    const NttPolynomial& secret_key_ntt,
     const std::vector<Polynomial<CoeffType>>& a_components,
-    ::rlwe::SecurePrng& prng) {
+    ::rlwe::SecurePrng& prng,
+    const Context& ctx) {
   const int d = params.Degree();
   const CoeffType q = params.Modulus();
   const int variance = params.Variance();
-  if (secret_key.Len() != d) {
-    return absl::InvalidArgumentError("secret_key length must match degree.");
-  }
-
-  RLWE_ASSIGN_OR_RETURN(
-      auto ctx, Context::Create(absl::bit_width(static_cast<uint32_t>(d)) - 1));
 
   using ModularInt = ::rlwe::MontgomeryInt<::rlwe::Uint32>;
-  RLWE_ASSIGN_OR_RETURN(auto mod_params, ModularInt::Params::Create(17));
+  RLWE_ASSIGN_OR_RETURN(auto mod_params_large,
+                   ModularInt::Params::Create((1u << 30) - 1));
 
   std::vector<RlweSample<CoeffType>> samples;
   samples.reserve(a_components.size());
-
-  RLWE_ASSIGN_OR_RETURN(auto mod_params_large,
-                   ModularInt::Params::Create((1u << 30) - 1));
 
   for (const auto& a : a_components) {
     if (a.Len() != d) {
@@ -165,7 +158,7 @@ absl::StatusOr<std::vector<RlweSample<CoeffType>>> GenerateRlweSamples(
           "a_component length must match degree.");
     }
 
-    RLWE_ASSIGN_OR_RETURN(auto as, a.Mult(secret_key, ctx));
+    RLWE_ASSIGN_OR_RETURN(auto as, a.Mult(secret_key_ntt, ctx));
 
     RLWE_ASSIGN_OR_RETURN(std::vector<ModularInt> e_coeffs_large,
                      ::rlwe::SampleFromErrorDistribution<ModularInt>(
@@ -194,6 +187,24 @@ absl::StatusOr<std::vector<RlweSample<CoeffType>>> GenerateRlweSamples(
   }
 
   return samples;
+}
+
+template <typename CoeffType>
+absl::StatusOr<std::vector<RlweSample<CoeffType>>> GenerateRlweSamples(
+    const RlweParams<CoeffType>& params,
+    const Polynomial<CoeffType>& secret_key,
+    const std::vector<Polynomial<CoeffType>>& a_components,
+    ::rlwe::SecurePrng& prng) {
+  const int d = params.Degree();
+  if (secret_key.Len() != d) {
+    return absl::InvalidArgumentError("secret_key length must match degree.");
+  }
+  RLWE_ASSIGN_OR_RETURN(
+      auto ctx,
+      Context::CreateForTernary(absl::bit_width(static_cast<uint32_t>(d)) - 1));
+  RLWE_ASSIGN_OR_RETURN(auto secret_key_ntt,
+                   secret_key.ToNtt(ctx, /*is_ternary=*/true));
+  return GenerateRlweSamples(params, secret_key_ntt, a_components, prng, ctx);
 }
 
 template <typename CoeffType>
@@ -254,7 +265,8 @@ template <typename CoeffType>
 absl::StatusOr<std::vector<CoeffType>> Decrypt(
     const RlweParams<CoeffType>& params, const CoeffType plaintext_modulus,
     const RlweCiphertext<CoeffType>& ciphertext,
-    const Polynomial<CoeffType>& secret_key) {
+    const NttPolynomial& secret_key_ntt,
+    const Context& ctx) {
   const int d = params.Degree();
   const CoeffType q = params.Modulus();
   const int log_q = params.LogModulus();
@@ -264,14 +276,8 @@ absl::StatusOr<std::vector<CoeffType>> Decrypt(
   if (ciphertext.a.Len() != d || ciphertext.b.Len() != d) {
     return absl::InvalidArgumentError("ciphertext lengths must match degree.");
   }
-  if (secret_key.Len() != d) {
-    return absl::InvalidArgumentError("secret_key length must match degree.");
-  }
 
-  RLWE_ASSIGN_OR_RETURN(
-      auto ctx, Context::Create(absl::bit_width(static_cast<uint32_t>(d)) - 1));
-
-  RLWE_ASSIGN_OR_RETURN(auto as, ciphertext.a.Mult(secret_key, ctx));
+  RLWE_ASSIGN_OR_RETURN(auto as, ciphertext.a.Mult(secret_key_ntt, ctx));
   RLWE_ASSIGN_OR_RETURN(auto noisy_m, ciphertext.b.Add(as));
   RLWE_ASSIGN_OR_RETURN(noisy_m, noisy_m.LowBits(log_q));
 
@@ -291,10 +297,28 @@ absl::StatusOr<std::vector<CoeffType>> Decrypt(
 }
 
 template <typename CoeffType>
-absl::StatusOr<std::vector<CoeffType>> DecryptAfterModulusSwitch(
+absl::StatusOr<std::vector<CoeffType>> Decrypt(
     const RlweParams<CoeffType>& params, const CoeffType plaintext_modulus,
     const RlweCiphertext<CoeffType>& ciphertext,
     const Polynomial<CoeffType>& secret_key) {
+  const int d = params.Degree();
+  if (secret_key.Len() != d) {
+    return absl::InvalidArgumentError("secret_key length must match degree.");
+  }
+  RLWE_ASSIGN_OR_RETURN(
+      auto ctx,
+      Context::CreateForTernary(absl::bit_width(static_cast<uint32_t>(d)) - 1));
+  RLWE_ASSIGN_OR_RETURN(auto secret_key_ntt,
+                   secret_key.ToNtt(ctx, /*is_ternary=*/true));
+  return Decrypt(params, plaintext_modulus, ciphertext, secret_key_ntt, ctx);
+}
+
+template <typename CoeffType>
+absl::StatusOr<std::vector<CoeffType>> DecryptAfterModulusSwitch(
+    const RlweParams<CoeffType>& params, const CoeffType plaintext_modulus,
+    const RlweCiphertext<CoeffType>& ciphertext,
+    const NttPolynomial& secret_key_ntt,
+    const Context& ctx) {
   const int d = params.Degree();
   if (plaintext_modulus <= 0) {
     return absl::InvalidArgumentError("Plaintext modulus must be positive.");
@@ -302,43 +326,59 @@ absl::StatusOr<std::vector<CoeffType>> DecryptAfterModulusSwitch(
   if (ciphertext.a.Len() != d || ciphertext.b.Len() != d) {
     return absl::InvalidArgumentError("ciphertext lengths must match degree.");
   }
-  if (secret_key.Len() != d) {
-    return absl::InvalidArgumentError("secret_key length must match degree.");
+
+  const int log_q1 = params.LogModulus1AfterSwitch();
+  const int log_q2 = params.LogModulus2AfterSwitch();
+  if (log_q1 < log_q2) {
+    return absl::InvalidArgumentError("q1 must be at least q2.");
   }
 
-  RLWE_ASSIGN_OR_RETURN(
-      auto ctx, Context::Create(absl::bit_width(static_cast<uint32_t>(d)) - 1));
-
-  RLWE_ASSIGN_OR_RETURN(auto as, ciphertext.a.Mult(secret_key, ctx));
+  // Decode at q1 rather than at q2. Rescaling a*s from q1 down to q2 would add
+  // a second rounding error in (-1/2, 1/2] (in units of q2) on top of the
+  // server's rounding of b to q2. Instead, lift b exactly to q1 (b * q1/q2)
+  // and keep a*s at full q1 precision, so the only non-negligible rounding
+  // term is the server's b -> q2 rounding.
+  RLWE_ASSIGN_OR_RETURN(auto as, ciphertext.a.Mult(secret_key_ntt, ctx));
   // mod by q1
-  RLWE_ASSIGN_OR_RETURN(as, as.LowBits(params.LogModulus1AfterSwitch()));
-  // scale as from q1 to q2
-  RLWE_ASSIGN_OR_RETURN(as, as.Rescale(params.LogModulus1AfterSwitch(),
-                                  params.LogModulus2AfterSwitch()));
+  RLWE_ASSIGN_OR_RETURN(as, as.LowBits(log_q1));
 
-  RLWE_ASSIGN_OR_RETURN(auto noisy_m, ciphertext.b.Add(as));
-  // mod by q2
-  RLWE_ASSIGN_OR_RETURN(noisy_m, noisy_m.LowBits(params.LogModulus2AfterSwitch()));
-
-  CoeffType modulus2 = 1;
-  if (params.LogModulus2AfterSwitch() < 8 * sizeof(CoeffType)) {
-    modulus2 = CoeffType{1} << params.LogModulus2AfterSwitch();
-  } else {
-    modulus2 = 0;
-  }
+  const int shift = log_q1 - log_q2;
+  const CoeffType modulus1_mask = (log_q1 < 8 * sizeof(CoeffType))
+                                      ? ((CoeffType{1} << log_q1) - 1)
+                                      : ~CoeffType{0};
 
   std::vector<CoeffType> m_coeffs(d);
-  absl::uint128 q_128 = absl::uint128{1} << params.LogModulus2AfterSwitch();
+  absl::uint128 q_128 = absl::uint128{1} << log_q1;
   absl::uint128 p_128 = plaintext_modulus;
 
   for (int i = 0; i < d; ++i) {
-    CoeffType val = noisy_m.Coeffs()[i] & (modulus2 - 1);
+    CoeffType val =
+        ((ciphertext.b.Coeffs()[i] << shift) + as.Coeffs()[i]) & modulus1_mask;
     absl::uint128 v_128 = val;
     m_coeffs[i] = static_cast<CoeffType>((v_128 * p_128 + q_128 / 2) / q_128 %
                                          plaintext_modulus);
   }
 
   return m_coeffs;
+}
+
+template <typename CoeffType>
+absl::StatusOr<std::vector<CoeffType>> DecryptAfterModulusSwitch(
+    const RlweParams<CoeffType>& params, const CoeffType plaintext_modulus,
+    const RlweCiphertext<CoeffType>& ciphertext,
+    const Polynomial<CoeffType>& secret_key) {
+  const int d = params.Degree();
+  if (secret_key.Len() != d) {
+    return absl::InvalidArgumentError("secret_key length must match degree.");
+  }
+
+  RLWE_ASSIGN_OR_RETURN(
+      auto ctx,
+      Context::CreateForTernary(absl::bit_width(static_cast<uint32_t>(d)) - 1));
+  RLWE_ASSIGN_OR_RETURN(auto secret_key_ntt,
+                   secret_key.ToNtt(ctx, /*is_ternary=*/true));
+  return DecryptAfterModulusSwitch(params, plaintext_modulus, ciphertext,
+                                   secret_key_ntt, ctx);
 }
 
 template <typename CoeffType>
@@ -405,6 +445,7 @@ absl::StatusOr<RgswCiphertext<CoeffType>> EncryptRgswCiphertextFromRlweSamples(
     const Polynomial<CoeffType>& secret_key,
     const std::vector<CoeffType>& message) {
   const int d = params.Degree();
+  const CoeffType q = params.Modulus();
   if (secret_key.Len() != d) {
     return absl::InvalidArgumentError("secret_key length must match d.");
   }
@@ -412,11 +453,46 @@ absl::StatusOr<RgswCiphertext<CoeffType>> EncryptRgswCiphertextFromRlweSamples(
     return absl::InvalidArgumentError("message length must match d.");
   }
 
-  RLWE_ASSIGN_OR_RETURN(
-      auto ctx, Context::Create(absl::bit_width(static_cast<uint32_t>(d)) - 1));
+  // Fast-path: check if message is a monomial (+/- X^k), which is standard for
+  // PIR second dimension query evaluation.
+  int non_zero_count = 0;
+  int monomial_idx = 0;
+  CoeffType monomial_val = 0;
+  for (int i = 0; i < d; ++i) {
+    if (message[i] != 0) {
+      non_zero_count++;
+      monomial_idx = i;
+      monomial_val = message[i];
+    }
+  }
 
-  RLWE_ASSIGN_OR_RETURN(auto m_poly, Polynomial<CoeffType>::Create(message));
-  RLWE_ASSIGN_OR_RETURN(auto m_s, m_poly.Mult(secret_key, ctx));
+  Polynomial<CoeffType> m_s = secret_key;
+  if (non_zero_count == 0) {
+    RLWE_ASSIGN_OR_RETURN(m_s, Polynomial<CoeffType>::CreateZero(d));
+  } else if (non_zero_count == 1 &&
+             (monomial_val == 1 || monomial_val == (q - 1))) {
+    // O(d) negacyclic shift for m(X) * s(X) mod (X^d + 1).
+    std::vector<CoeffType> m_s_coeffs(d);
+    const auto& sk_coeffs = secret_key.Coeffs();
+    const bool is_neg = (monomial_val == (q - 1));
+    for (int j = 0; j < d; ++j) {
+      int target_idx = j + monomial_idx;
+      bool wrap = (target_idx >= d);
+      if (wrap) target_idx -= d;
+      bool negate = wrap ^ is_neg;
+      CoeffType val = sk_coeffs[j];
+      m_s_coeffs[target_idx] = negate ? (-val & (q - 1)) : val;
+    }
+    RLWE_ASSIGN_OR_RETURN(m_s, Polynomial<CoeffType>::Create(std::move(m_s_coeffs)));
+  } else {
+    RLWE_ASSIGN_OR_RETURN(
+        auto ctx,
+        Context::CreateForTernary(
+            absl::bit_width(static_cast<uint32_t>(d)) - 1));
+    RLWE_ASSIGN_OR_RETURN(auto s_ntt, secret_key.ToNtt(ctx, /*is_ternary=*/true));
+    RLWE_ASSIGN_OR_RETURN(auto m_poly, Polynomial<CoeffType>::Create(message));
+    RLWE_ASSIGN_OR_RETURN(m_s, m_poly.Mult(s_ntt, ctx));
+  }
 
   RLWE_ASSIGN_OR_RETURN(auto u, EncryptGadgetCiphertextFromRlweSamples(
                                params, gadget_params, u_samples, m_s.Coeffs()));
@@ -458,6 +534,18 @@ GenerateRlweSamples<uint64_t>(const RlweParams<uint64_t>&,
                               const Polynomial<uint64_t>&,
                               const std::vector<Polynomial<uint64_t>>&,
                               ::rlwe::SecurePrng&);
+template absl::StatusOr<std::vector<RlweSample<uint32_t>>>
+GenerateRlweSamples<uint32_t>(const RlweParams<uint32_t>&,
+                              const NttPolynomial&,
+                              const std::vector<Polynomial<uint32_t>>&,
+                              ::rlwe::SecurePrng&,
+                              const Context&);
+template absl::StatusOr<std::vector<RlweSample<uint64_t>>>
+GenerateRlweSamples<uint64_t>(const RlweParams<uint64_t>&,
+                              const NttPolynomial&,
+                              const std::vector<Polynomial<uint64_t>>&,
+                              ::rlwe::SecurePrng&,
+                              const Context&);
 
 template absl::StatusOr<RlweCiphertext<uint32_t>>
 EncryptFromRlweSample<uint32_t>(const RlweParams<uint32_t>&, uint32_t,
@@ -481,6 +569,12 @@ template absl::StatusOr<std::vector<uint32_t>> Decrypt<uint32_t>(
 template absl::StatusOr<std::vector<uint64_t>> Decrypt<uint64_t>(
     const RlweParams<uint64_t>&, uint64_t, const RlweCiphertext<uint64_t>&,
     const Polynomial<uint64_t>&);
+template absl::StatusOr<std::vector<uint32_t>> Decrypt<uint32_t>(
+    const RlweParams<uint32_t>&, uint32_t, const RlweCiphertext<uint32_t>&,
+    const NttPolynomial&, const Context&);
+template absl::StatusOr<std::vector<uint64_t>> Decrypt<uint64_t>(
+    const RlweParams<uint64_t>&, uint64_t, const RlweCiphertext<uint64_t>&,
+    const NttPolynomial&, const Context&);
 
 template absl::StatusOr<std::vector<uint32_t>>
 DecryptAfterModulusSwitch<uint32_t>(const RlweParams<uint32_t>&, uint32_t,
@@ -490,6 +584,14 @@ template absl::StatusOr<std::vector<uint64_t>>
 DecryptAfterModulusSwitch<uint64_t>(const RlweParams<uint64_t>&, uint64_t,
                                     const RlweCiphertext<uint64_t>&,
                                     const Polynomial<uint64_t>&);
+template absl::StatusOr<std::vector<uint32_t>>
+DecryptAfterModulusSwitch<uint32_t>(const RlweParams<uint32_t>&, uint32_t,
+                                    const RlweCiphertext<uint32_t>&,
+                                    const NttPolynomial&, const Context&);
+template absl::StatusOr<std::vector<uint64_t>>
+DecryptAfterModulusSwitch<uint64_t>(const RlweParams<uint64_t>&, uint64_t,
+                                    const RlweCiphertext<uint64_t>&,
+                                    const NttPolynomial&, const Context&);
 
 template absl::StatusOr<std::vector<RlweCiphertext<uint32_t>>>
 EncryptGadgetCiphertextFromRlweSamples<uint32_t>(

@@ -23,10 +23,10 @@
 #include <openssl/nid.h>
 #include <openssl/obj_mac.h>
 #include "tink/deterministic_aead.h"
+#include "tink/util/secret_data.h"
 #include "tink/subtle/aes_siv_boringssl.h"
 #include "tink/subtle/common_enums.h"
 #include "tink/subtle/hkdf.h"
-#include "tink/util/secret_data.h"
 
 namespace private_membership::oprf {
 namespace {
@@ -34,19 +34,44 @@ namespace {
 absl::StatusOr<std::unique_ptr<crypto::tink::DeterministicAead>>
 GenerateAesSivCipher(absl::string_view encryption_key) {
   // Create AES-SIV cipher to encrypt value.
-  crypto::tink::util::SecretData aes_key =
-      crypto::tink::util::SecretDataFromStringView(encryption_key);
+  crypto::tink::util::SecretData aes_key = crypto::tink::util::SecretDataFromStringView(encryption_key);
   absl::StatusOr<std::unique_ptr<crypto::tink::DeterministicAead>> aes_cipher =
       crypto::tink::subtle::AesSivBoringSsl::New(aes_key);
   return aes_cipher;
 }
 
+absl::StatusOr<std::unique_ptr<::private_join_and_compute::ECCommutativeCipher>> CreateCipher(
+    absl::string_view key, const OprfParameters& params,
+    ::private_join_and_compute::ECGroup group, std::unique_ptr<::private_join_and_compute::Context> context) {
+  return ::private_join_and_compute::ECCommutativeCipher::CreateFromKey(
+      params.curve_id, key, params.hash_type, std::move(group),
+      std::move(context));
+}
+
 }  // namespace
+
+absl::Status ValidateOprfParameters(const OprfParameters& params) {
+  if (params.encrypted_id_byte_length < 0 ||
+      params.encrypted_id_byte_length > kDefaultEncryptedIdByteLength) {
+    return absl::InvalidArgumentError(
+        "encrypted_id_byte_length must be between 0 and 32.");
+  }
+  if (params.encryption_type ==
+          OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING &&
+      params.encrypted_value_byte_length != 0) {
+    return absl::InvalidArgumentError(
+        "encrypted_value_byte_length must be 0 when using "
+        "OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING.");
+  }
+  return absl::OkStatus();
+}
 
 Cipher::Scheme ToCustomCipherScheme(OprfEncryptionInternal encryption_type) {
   switch (encryption_type) {
     case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV:
       return Cipher::Scheme::kAesCtr256WithFixedIv;
+    case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING:
+      return Cipher::Scheme::kAesCtr256WithFixedIvNoPadding;
     case OPRF_ENCRYPTION_AES_GCM_256:
       return Cipher::Scheme::kAesGcm256;
     case OPRF_ENCRYPTION_AES_CTR_256_NO_AUTH:
@@ -61,17 +86,26 @@ Cipher::Scheme ToCustomCipherScheme(OprfEncryptionInternal encryption_type) {
 absl::StatusOr<std::string> GenerateHashedId(absl::string_view encrypted_id,
                                              const OprfParameters& params,
                                              ::private_join_and_compute::Context& context) {
+  PJC_RETURN_IF_ERROR(ValidateOprfParameters(params));
+  std::string hashed_id;
   switch (params.encryption_type) {
     case OPRF_ENCRYPTION_AES_SIV:
-      return context.Sha256String(
+      hashed_id = context.Sha256String(
           absl::StrCat(encrypted_id, params.hashed_id_salt));
+      break;
     case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV:
+    case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING:
     case OPRF_ENCRYPTION_AES_GCM_256:
     case OPRF_ENCRYPTION_AES_CTR_256_NO_AUTH:
-      return HashEncryptedId(encrypted_id, &context);
+      hashed_id = HashEncryptedId(encrypted_id, context);
+      break;
     default:
       return absl::InvalidArgumentError("Invalid encryption type.");
   }
+  if (params.encrypted_id_byte_length > 0) {
+    hashed_id.resize(params.encrypted_id_byte_length);
+  }
+  return hashed_id;
 }
 
 absl::StatusOr<std::string> GenerateEncryptionKey(
@@ -82,10 +116,11 @@ absl::StatusOr<std::string> GenerateEncryptionKey(
           crypto::tink::subtle::HashType::SHA256, encrypted_id,
           params.hkdf_salt, params.hkdf_info, params.encryption_key_length);
     case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV:
+    case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING:
     case OPRF_ENCRYPTION_AES_GCM_256:
     case OPRF_ENCRYPTION_AES_CTR_256_NO_AUTH: {
       ::private_join_and_compute::Context ctx;
-      return GetValueEncryptionKey(encrypted_id, &ctx);
+      return GetValueEncryptionKey(encrypted_id, ctx);
     }
     default:
       return absl::InvalidArgumentError("Invalid encryption type.");
@@ -95,6 +130,7 @@ absl::StatusOr<std::string> GenerateEncryptionKey(
 absl::StatusOr<std::string> EncryptValue(const absl::string_view encrypted_id,
                                          const absl::string_view value,
                                          const OprfParameters& params) {
+  PJC_RETURN_IF_ERROR(ValidateOprfParameters(params));
   PJC_ASSIGN_OR_RETURN(std::string encryption_key,
                    GenerateEncryptionKey(encrypted_id, params));
 
@@ -113,17 +149,18 @@ absl::StatusOr<std::string> EncryptValue(const absl::string_view encrypted_id,
       }
     }
     case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV:
+    case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING:
     case OPRF_ENCRYPTION_AES_GCM_256:
     case OPRF_ENCRYPTION_AES_CTR_256_NO_AUTH: {
       ::private_join_and_compute::Context ctx;
       if (params.encrypted_value_byte_length > 0) {
         return ::private_membership::EncryptValue(
             encrypted_id, value, params.encrypted_value_byte_length,
-            ToCustomCipherScheme(params.encryption_type), &ctx);
+            ToCustomCipherScheme(params.encryption_type), ctx);
       } else {
         return ::private_membership::EncryptValue(
             encrypted_id, value, value.length(),
-            ToCustomCipherScheme(params.encryption_type), &ctx);
+            ToCustomCipherScheme(params.encryption_type), ctx);
       }
     }
     default:
@@ -134,6 +171,7 @@ absl::StatusOr<std::string> EncryptValue(const absl::string_view encrypted_id,
 absl::StatusOr<std::string> DecryptValueWithKey(
     const absl::string_view encryption_key,
     const absl::string_view encrypted_value, const OprfParameters& params) {
+  PJC_RETURN_IF_ERROR(ValidateOprfParameters(params));
   switch (params.encryption_type) {
     case OPRF_ENCRYPTION_AES_SIV: {
       PJC_ASSIGN_OR_RETURN(
@@ -152,12 +190,12 @@ absl::StatusOr<std::string> DecryptValueWithKey(
       }
     }
     case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV:
+    case OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING:
     case OPRF_ENCRYPTION_AES_GCM_256:
     case OPRF_ENCRYPTION_AES_CTR_256_NO_AUTH: {
-      ::private_join_and_compute::Context ctx;
       return ::private_membership::DecryptValueWithKey(
           encryption_key, encrypted_value,
-          ToCustomCipherScheme(params.encryption_type), &ctx);
+          ToCustomCipherScheme(params.encryption_type));
     }
     default:
       return absl::InvalidArgumentError("Invalid encryption type specified.");

@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/ec_commutative_cipher.h"
 #include "private_membership/rlwe/client/proto/private_membership.pb.h"
@@ -35,7 +36,6 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "shell_encryption/error_params.h"
-#include "shell_encryption/montgomery.h"
 #include "shell_encryption/ntt_parameters.h"
 #include "shell_encryption/prng/prng.h"
 #include "shell_encryption/statusor.h"
@@ -204,7 +204,8 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
 
   // Creates a client for the Private Membership RLWE protocol.
   //
-  // Each client object generates and holds a randomly generated key.
+  // Each client object generates a fresh random blinding key per queried
+  // identifier.
   ABSL_DEPRECATED("Use Create below that specifies curve and hash type.")
   static ::rlwe::StatusOr<std::unique_ptr<PrivateMembershipRlweClient>> Create(
       private_membership::rlwe::RlweUseCase use_case,
@@ -212,7 +213,8 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
 
   // Creates a client for the Private Membership RLWE protocol.
   //
-  // Each client object generates and holds a randomly generated key.
+  // Each client object generates a fresh random blinding key per queried
+  // identifier.
   //
   // All usages should use kPrime256v1CurveIdWithSswuRo for curve and hash type.
   static ::rlwe::StatusOr<std::unique_ptr<PrivateMembershipRlweClient>> Create(
@@ -240,7 +242,9 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
       absl::string_view ec_cipher_key, absl::string_view seed,
       private_membership::rlwe::OprfCurveAndHashType oprf_curve_and_hash_type);
 
-  // Creates a request proto for the first phase of the protocol.
+  // Creates a request proto for the first phase of the protocol. May only be
+  // called once per client instance; subsequent calls return
+  // FAILED_PRECONDITION. Create a new client to generate a new request.
   ::rlwe::StatusOr<private_membership::rlwe::PrivateMembershipRlweOprfRequest>
   CreateOprfRequest();
 
@@ -260,6 +264,12 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
           query_response);
 
  private:
+  struct ClientEncryptedIdState {
+    RlwePlaintextId plaintext_id;
+    std::optional<::private_join_and_compute::BigNum> ephemeral_key;
+    std::optional<std::string> server_encrypted_id;
+  };
+
   static ::rlwe::StatusOr<std::unique_ptr<PrivateMembershipRlweClient>>
   CreateInternal(
       private_membership::rlwe::RlweUseCase use_case,
@@ -272,9 +282,16 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
   PrivateMembershipRlweClient(
       private_membership::rlwe::RlweUseCase use_case,
       const std::vector<RlwePlaintextId>& plaintext_ids,
+      bool use_ephemeral_keys,
       std::unique_ptr<::private_join_and_compute::ECCommutativeCipher> ec_cipher,
       std::unique_ptr<internal::PrngSeedGenerator> prng_seed_generator,
       std::unique_ptr<internal::PrngGenerator> prng_generator);
+
+  // Unblinds a doubly encrypted ID using `state`'s ephemeral key if present, or
+  // `ec_cipher_`'s fixed key otherwise.
+  ::rlwe::StatusOr<std::string> UnblindDoublyEncryptedId(
+      absl::string_view doubly_encrypted_id,
+      const ClientEncryptedIdState& state);
 
   // Checks whether the id corresponding to the `server_encrypted_id` is in the
   // encrypted bucket and if so, returns an associated value if there is one.
@@ -301,6 +318,9 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
   // Vector of all the identifiers to be queried.
   const std::vector<RlwePlaintextId> plaintext_ids_;
 
+  // Whether to generate a fresh ephemeral blinding key per queried identifier.
+  const bool use_ephemeral_keys_ = true;
+
   // EC commutative cipher for encrypting/decrypting.
   const std::unique_ptr<::private_join_and_compute::ECCommutativeCipher> ec_cipher_;
 
@@ -312,13 +332,13 @@ class PRIVATE_MEMBERSHIP_EXPORT PrivateMembershipRlweClient {
 
   ::private_join_and_compute::Context context_;
 
-  // Map of client encrypted id to plaintext id.
-  absl::flat_hash_map<std::string, RlwePlaintextId>
-      client_encrypted_id_to_plaintext_id_;
+  // Whether CreateOprfRequest() has already succeeded on this client.
+  bool oprf_request_created_ = false;
 
-  // Map of client encrypted id to server key encrypted id.
-  absl::flat_hash_map<std::string, std::string>
-      client_encrypted_id_to_server_encrypted_id_;
+  // Map of client encrypted id to plaintext id, optional ephemeral blinding
+  // key, and optional server key encrypted id.
+  absl::flat_hash_map<std::string, ClientEncryptedIdState>
+      client_encrypted_id_to_state_;
 
   // PIR client for processing PIR requests and responses.
   std::unique_ptr<internal::PirClient> pir_client_;

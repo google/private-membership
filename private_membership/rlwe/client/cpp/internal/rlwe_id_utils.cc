@@ -55,7 +55,7 @@ namespace rlwe {
   if (ctx == nullptr) {
     return absl::InvalidArgumentError("Context should be non-null.");
   }
-  const std::string hashed_encrypted_id = HashEncryptedId(encrypted_id, ctx);
+  const std::string hashed_encrypted_id = HashEncryptedId(encrypted_id, *ctx);
 
   switch (params.sensitive_id_hash_type()) {
     case ENCRYPTED_BUCKET_HASH_TYPE_UNDEFINED: {

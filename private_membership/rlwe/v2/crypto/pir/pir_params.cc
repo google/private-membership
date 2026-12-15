@@ -40,14 +40,6 @@ absl::StatusOr<PirParams<CoeffType>> PirParams<CoeffType>::Create(
                      ") must divide num_entries (", num_entries, ")."));
   }
 
-  const int rows = num_entries / interpolation_degree;
-  if (rows % rlwe_params.Degree() != 0) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("(num_entries / interpolation_degree) (", rows,
-                     ") must be divisible by the ring degree (",
-                     rlwe_params.Degree(), ")."));
-  }
-
   if (interpolation_degree > 2 * rlwe_params.Degree()) {
     return absl::InvalidArgumentError(
         absl::StrCat("interpolation_degree (", interpolation_degree,
