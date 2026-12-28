@@ -26,6 +26,9 @@ constexpr uint8_t kHashedIdSalt[] = {
 // Byte length of AES-SIV encryption key.
 constexpr int kEncryptionKeyLength = 64;
 
+// Default (and maximum) byte length of the hashed encrypted ID.
+constexpr int kDefaultEncryptedIdByteLength = 32;
+
 }  // namespace private_membership::oprf
 
 #endif  // PRIVACY_PRIVATE_MEMBERSHIP_OPRF_SHARED_OPRF_CONSTANTS_H_

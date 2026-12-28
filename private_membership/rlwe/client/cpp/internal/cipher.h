@@ -19,6 +19,7 @@ class Cipher {
     kAesCtr256NoAuth = 2,
     kAesGcm256 = 3,
     kAesSiv = 4,
+    kAesCtr256WithFixedIvNoPadding = 5,
   };
 
   virtual ~Cipher() = default;

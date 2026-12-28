@@ -14,6 +14,7 @@
 #include "shell_encryption/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "shell_encryption/constants.h"
 #include "shell_encryption/dft_transformations.h"
 #include "shell_encryption/int256.h"
@@ -32,14 +33,9 @@ namespace {
 // Check if a number is a power of 2.
 bool IsPowerOfTwo(size_t n) { return (n != 0) && ((n & (n - 1)) == 0); }
 
-}  // namespace
-
-absl::StatusOr<Context> Context::Create(int log_n) {
+absl::StatusOr<Context> CreateContextWithPrimes(
+    int log_n, absl::Span<const uint64_t> primes) {
   Context params_set;
-
-  // Use three NTT friendly primes.
-  std::vector<uint64_t> primes = {::rlwe::kModulus59, ::rlwe::kModulus62,
-                                  17592186028033ULL};
 
   for (uint64_t prime : primes) {
     RLWE_ASSIGN_OR_RETURN(
@@ -93,6 +89,23 @@ absl::StatusOr<Context> Context::Create(int log_n) {
   params_set.q_half = q >> 1;
 
   return std::move(params_set);
+}
+
+}  // namespace
+
+absl::StatusOr<Context> Context::Create(int log_n) {
+  // Use three NTT friendly primes.
+  std::vector<uint64_t> primes = {::rlwe::kModulus59, ::rlwe::kModulus62,
+                                  17592186028033ULL};
+  return CreateContextWithPrimes(log_n, primes);
+}
+
+absl::StatusOr<Context> Context::CreateForTernary(int log_n) {
+  // Use two NTT friendly primes for multiplications involving a ternary
+  // polynomial, where coefficients in Z are bounded by
+  // d * 2^64 < 2^78 << (q1*q2)/2.
+  std::vector<uint64_t> primes = {::rlwe::kModulus59, ::rlwe::kModulus62};
+  return CreateContextWithPrimes(log_n, primes);
 }
 
 
@@ -431,30 +444,41 @@ absl::StatusOr<Polynomial<CoeffType>> Polynomial<CoeffType>::Automorph(
 
 template <typename CoeffType>
 absl::StatusOr<Polynomial<CoeffType>> Polynomial<CoeffType>::Mult(
-    const Polynomial& that, const Context& ctx) const {
-  if (Len() != that.Len()) {
-    return absl::InvalidArgumentError("Polynomial lengths must match.");
-  }
-
+    const NttPolynomial& that_ntt, const Context& ctx) const {
   RLWE_ASSIGN_OR_RETURN(NttPolynomial this_ntt, ToNtt(ctx));
-  RLWE_ASSIGN_OR_RETURN(NttPolynomial that_ntt, that.ToNtt(ctx));
   RLWE_ASSIGN_OR_RETURN(NttPolynomial result_ntt, this_ntt.Mult(that_ntt, ctx));
   return FromNtt(result_ntt, ctx);
 }
 
 template <typename CoeffType>
+absl::StatusOr<Polynomial<CoeffType>> Polynomial<CoeffType>::Mult(
+    const Polynomial& that, const Context& ctx) const {
+  if (Len() != that.Len()) {
+    return absl::InvalidArgumentError("Polynomial lengths must match.");
+  }
+
+  RLWE_ASSIGN_OR_RETURN(NttPolynomial that_ntt, that.ToNtt(ctx));
+  return Mult(that_ntt, ctx);
+}
+
+template <typename CoeffType>
 absl::StatusOr<NttPolynomial> Polynomial<CoeffType>::ToNtt(
-    const Context& ctx) const {
+    const Context& ctx, bool is_ternary) const {
   std::vector<std::vector<::rlwe::MontgomeryInt<uint64_t>>> ntt_polys;
   ntt_polys.reserve(ctx.moduli.size());
   for (int i = 0; i < ctx.moduli.size(); ++i) {
     auto mod_params_i = ctx.moduli[i]->ModParams();
+    uint64_t p_minus_1 = mod_params_i->modulus - 1;
     std::vector<::rlwe::MontgomeryInt<uint64_t>> ntt_poly;
     ntt_poly.reserve(Len());
     for (int j = 0; j < Len(); ++j) {
+      uint64_t raw_val = static_cast<uint64_t>(coeffs_[j]);
+      if (is_ternary && raw_val > 1) {
+        raw_val = p_minus_1;
+      }
       RLWE_ASSIGN_OR_RETURN(
           auto val, ::rlwe::MontgomeryInt<uint64_t>::ImportInt(
-                        static_cast<uint64_t>(coeffs_[j]), mod_params_i));
+                        raw_val, mod_params_i));
       ntt_poly.push_back(std::move(val));
     }
     RLWE_RETURN_IF_ERROR(::rlwe::ForwardNumberTheoreticTransform(
@@ -462,6 +486,50 @@ absl::StatusOr<NttPolynomial> Polynomial<CoeffType>::ToNtt(
     ntt_polys.push_back(std::move(ntt_poly));
   }
   return NttPolynomial(std::move(ntt_polys));
+}
+
+// CRT reconstruction for a two-prime context using Garner's formula
+//   x = x0 + p0 * ((x1 - x0) * p0^{-1} mod p1),   0 <= x < p0 * p1,
+// computed in 128-bit arithmetic. This is equivalent to the generic uint256
+// CrtInterpolation path but avoids a 256-bit division per coefficient. As in
+// the generic path, x is lifted to (-P/2, P/2] with P = p0 * p1 and then
+// reduced mod 2^(8 * sizeof(CoeffType)).
+template <typename CoeffType>
+absl::StatusOr<Polynomial<CoeffType>> Polynomial<CoeffType>::FromTwoPrimeCrt(
+    const std::vector<std::vector<::rlwe::MontgomeryInt<uint64_t>>>&
+        crt_components,
+    const Context& ctx) {
+  if (crt_components.size() != 2 || ctx.moduli.size() != 2) {
+    return absl::InvalidArgumentError("FromTwoPrimeCrt needs two primes.");
+  }
+  const ::rlwe::MontgomeryInt<uint64_t>::Params* mod_params0 =
+      ctx.moduli[0]->ModParams();
+  const ::rlwe::MontgomeryInt<uint64_t>::Params* mod_params1 =
+      ctx.moduli[1]->ModParams();
+  const uint64_t p0 = mod_params0->modulus;
+  const uint64_t p1 = mod_params1->modulus;
+  // For two primes, modulus_hats[1] = (p0 * p1) / p1 = p0, so the context
+  // already holds p0^{-1} mod p1 in modulus_hat_invs[1].
+  const uint64_t p0_inv_mod_p1 = ctx.modulus_hat_invs[1].ExportInt(mod_params1);
+  const absl::uint128 big_p = absl::uint128{p0} * p1;
+  const absl::uint128 half_p = big_p >> 1;
+  const uint64_t big_p_low = absl::Uint128Low64(big_p);
+
+  const int len = crt_components[0].size();
+  std::vector<CoeffType> result(len);
+  for (int j = 0; j < len; ++j) {
+    const uint64_t x0 = crt_components[0][j].ExportInt(mod_params0);
+    const uint64_t x1 = crt_components[1][j].ExportInt(mod_params1);
+    const uint64_t x0_mod_p1 = x0 % p1;
+    const uint64_t diff =
+        x1 >= x0_mod_p1 ? x1 - x0_mod_p1 : x1 + (p1 - x0_mod_p1);
+    const uint64_t h =
+        static_cast<uint64_t>((absl::uint128{diff} * p0_inv_mod_p1) % p1);
+    const absl::uint128 x = absl::uint128{p0} * h + x0;
+    const uint64_t x_low = absl::Uint128Low64(x);
+    result[j] = static_cast<CoeffType>(x > half_p ? x_low - big_p_low : x_low);
+  }
+  return Polynomial::Create(std::move(result));
 }
 
 template <typename CoeffType>
@@ -491,6 +559,10 @@ absl::StatusOr<Polynomial<CoeffType>> Polynomial<CoeffType>::FromNtt(
     RLWE_RETURN_IF_ERROR(::rlwe::InverseNumberTheoreticTransform(
         inv_ntt, ctx.ntt_params[i], *mod_params_i));
     crt_components.push_back(std::move(inv_ntt));
+  }
+
+  if (num_primes == 2) {
+    return FromTwoPrimeCrt(crt_components, ctx);
   }
 
   RLWE_ASSIGN_OR_RETURN(

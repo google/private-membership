@@ -21,16 +21,21 @@ package(
 
 licenses(["notice"])
 
-cc_library(
-    name = "ringoram_storage",
-    srcs = ["ringoram_storage.cc"],
-    hdrs = ["ringoram_storage.h"],
-    copts = [
+X86_COPTS = select({
+    "@platforms//cpu:x86_64": [
         "-msse4.2",
         "-mpclmul",
         "-mavx",
         "-mavx2",
     ],
+    "//conditions:default": [],
+})
+
+cc_library(
+    name = "ringoram_storage",
+    srcs = ["ringoram_storage.cc"],
+    hdrs = ["ringoram_storage.h"],
+    copts = X86_COPTS,
     deps = [
         "//research/oram_okvs/oram:crypto_utils",
         "//research/oram_okvs/oram:oblivious_container",
@@ -46,12 +51,7 @@ cc_library(
     name = "ringoram_server",
     srcs = ["ringoram_server.cc"],
     hdrs = ["ringoram_server.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":ringoram_storage",
         "//research/oram_okvs/oram:block_retrieval",
@@ -77,12 +77,7 @@ cc_library(
         "ringoram_client.h",
         "tree_ringoram_client.h",
     ],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":ringoram_server",
         ":ringoram_storage",
@@ -106,12 +101,7 @@ cc_library(
     name = "ringoram",
     srcs = ["ringoram.cc"],
     hdrs = ["ringoram.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":ringoram_client",
         ":ringoram_server",
@@ -127,12 +117,7 @@ cc_library(
 cc_test(
     name = "ringoram_test",
     srcs = ["ringoram_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":ringoram",
         ":ringoram_client",

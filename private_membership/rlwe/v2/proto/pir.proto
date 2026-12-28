@@ -9,7 +9,7 @@ option java_package = "com.google.privatemembership.rlwe.v2.proto";
 option java_outer_classname = "Pir";
 
 // Parameters for PIR.
-message PirParams {
+export message PirParams {
   // RLWE parameters.
   RlweParams rlwe_params = 1;
 
@@ -37,11 +37,13 @@ message PirParams {
     DB_VALUE_TYPE_UINT8 = 1;
     DB_VALUE_TYPE_UINT16 = 2;
   }
+
   enum CoeffType {
     COEFF_TYPE_UNSPECIFIED = 0;
     COEFF_TYPE_UINT32 = 1;
     COEFF_TYPE_UINT64 = 2;
   }
+
   enum MatCoeffType {
     MAT_COEFF_TYPE_UNSPECIFIED = 0;
     MAT_COEFF_TYPE_UINT32 = 1;

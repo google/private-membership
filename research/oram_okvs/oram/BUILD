@@ -38,19 +38,23 @@ cc_proto_library(
     deps = [":oram_proto"],
 )
 
-cc_library(
-    name = "types",
-    hdrs = ["types.h"],
-    copts = [
+X86_COPTS = select({
+    "@platforms//cpu:x86_64": [
         "-msse4.2",
         "-mpclmul",
         "-mavx",
         "-mavx2",
     ],
+    "//conditions:default": [],
+})
+
+cc_library(
+    name = "types",
+    hdrs = ["types.h"],
+    copts = X86_COPTS,
     deps = [
         "//research/oram_okvs/pir:onion_pir_params",
         "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/types:span",
     ],
 )
@@ -58,12 +62,7 @@ cc_library(
 cc_library(
     name = "oram",
     hdrs = ["oram.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":types",
         "@com_google_absl//absl/status",
@@ -76,12 +75,7 @@ cc_library(
     name = "crypto_utils",
     srcs = ["crypto_utils.cc"],
     hdrs = ["crypto_utils.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":types",
         "@boringssl//:ssl",
@@ -98,12 +92,7 @@ cc_library(
     name = "block_retrieval",
     srcs = ["block_retrieval.cc"],
     hdrs = ["block_retrieval.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":oram_cc_proto",
         ":types",
@@ -120,12 +109,7 @@ cc_library(
 cc_test(
     name = "block_retrieval_test",
     srcs = ["block_retrieval_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":block_retrieval",
         ":oram_cc_proto",
@@ -138,12 +122,7 @@ cc_test(
 cc_library(
     name = "oblivious_container",
     hdrs = ["oblivious_container.h"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":crypto_utils",
         ":oram_cc_proto",
@@ -163,12 +142,7 @@ cc_library(
 cc_test(
     name = "oblivious_container_test",
     srcs = ["oblivious_container_test.cc"],
-    copts = [
-        "-msse4.2",
-        "-mpclmul",
-        "-mavx",
-        "-mavx2",
-    ],
+    copts = X86_COPTS,
     deps = [
         ":crypto_utils",
         ":oblivious_container",

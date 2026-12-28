@@ -10,6 +10,7 @@
 #include "private_join_and_compute/crypto/ec_commutative_cipher.h"
 #include "private_membership/rlwe/client/cpp/internal/cipher.h"
 #include "private_membership/oprf/proto/oprf.pb.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 
@@ -20,6 +21,7 @@ enum OprfEncryptionInternal {
   OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV = 1,
   OPRF_ENCRYPTION_AES_CTR_256_NO_AUTH = 2,
   OPRF_ENCRYPTION_AES_GCM_256 = 3,
+  OPRF_ENCRYPTION_AES_CTR_256_WITH_FIXED_IV_NO_PADDING = 4,
 };
 
 // Parameters for the OPRF protocol.
@@ -33,7 +35,11 @@ struct OprfParameters {
   std::string hkdf_info;
   int encryption_key_length = 0;
   int encrypted_value_byte_length = 0;
+  int encrypted_id_byte_length = 0;
 };
+
+// Validates that the OPRF parameters are set correctly.
+absl::Status ValidateOprfParameters(const OprfParameters& params);
 
 // Converts OprfEncryptionInternal to Cipher::Scheme.
 // Exposed for test use only.

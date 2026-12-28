@@ -2,9 +2,10 @@
 #define PRIVACY_PRIVATE_MEMBERSHIP_OPRF_CLIENT_CPP_OPRF_CLIENT_H_
 
 #include <memory>
+#include <optional>
 #include <string>
-#include <vector>
 
+#include "private_join_and_compute/crypto/big_num.h"
 #include "private_join_and_compute/crypto/context.h"
 #include "private_join_and_compute/crypto/ec_commutative_cipher.h"
 #include "private_membership/oprf/proto/oprf.pb.h"
@@ -25,7 +26,7 @@ namespace private_membership::oprf {
 // This class is not thread-safe.
 class OprfClient {
  public:
-  // Create client with randomly generated key.
+  // Create client that generates a fresh random blinding key per queried ID.
   static absl::StatusOr<std::unique_ptr<OprfClient>> Create(
       const UseCase& use_case, const OprfParameters& params);
 
@@ -53,14 +54,21 @@ class OprfClient {
   RetrieveEncryptedIdsAndKeys(const OprfReencryptResponse& response);
 
  private:
-  OprfClient(const UseCase& use_case, const OprfParameters& params_,
+  struct QueriedIdState {
+    std::string plaintext_id;
+    std::optional<::private_join_and_compute::BigNum> ephemeral_key;
+  };
+
+  OprfClient(const UseCase& use_case, const OprfParameters& params,
+             bool use_ephemeral_keys,
              std::unique_ptr<::private_join_and_compute::ECCommutativeCipher> cipher);
 
   const UseCase use_case_;
   const OprfParameters params_;
+  const bool use_ephemeral_keys_;
   const std::unique_ptr<::private_join_and_compute::ECCommutativeCipher> cipher_;
   ::private_join_and_compute::Context context_;
-  absl::flat_hash_map<std::string, std::string> encrypted_to_plaintext_id_;
+  absl::flat_hash_map<std::string, QueriedIdState> queried_id_states_;
 };
 
 }  // namespace private_membership::oprf

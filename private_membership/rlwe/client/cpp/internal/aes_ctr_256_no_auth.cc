@@ -8,6 +8,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include <openssl/base.h>
 #include <openssl/cipher.h>
 #include <openssl/rand.h>
@@ -63,10 +64,12 @@ absl::StatusOr<std::string> AesCtr256NoAuth::Encrypt(
   std::string ciphertext(iv);
   ciphertext.resize(kIVSize + plaintext.size(), '\0');
   int len = 0;
-  if (EVP_EncryptUpdate(
-          ctx.get(), reinterpret_cast<uint8_t*>(ciphertext.data() + kIVSize),
-          &len, reinterpret_cast<const uint8_t*>(plaintext.data()),
-          plaintext.size()) != 1) {
+  if (EVP_EncryptUpdate(ctx.get(),
+                        reinterpret_cast<uint8_t*>(
+                            absl::MakeSpan(ciphertext).subspan(kIVSize).data()),
+                        &len,
+                        reinterpret_cast<const uint8_t*>(plaintext.data()),
+                        plaintext.size()) != 1) {
     return absl::InternalError("Encryption failed.");
   }
   ciphertext.resize(kIVSize + len);

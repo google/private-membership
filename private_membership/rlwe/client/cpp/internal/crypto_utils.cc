@@ -14,6 +14,7 @@
 
 #include "private_membership/rlwe/client/cpp/internal/crypto_utils.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -37,12 +38,13 @@ namespace private_membership {
 namespace {
 
 std::string LengthToBytes(uint32_t length) {
-  uint8_t ret[4];
-  ret[0] = length & 0xFF;
-  ret[1] = (length >> 8) & 0xFF;
-  ret[2] = (length >> 16) & 0xFF;
-  ret[3] = (length >> 24) & 0xFF;
-  return std::string(ret, ret + 4);
+  std::array<uint8_t, 4> ret = {
+      static_cast<uint8_t>(length & 0xFF),
+      static_cast<uint8_t>((length >> 8) & 0xFF),
+      static_cast<uint8_t>((length >> 16) & 0xFF),
+      static_cast<uint8_t>((length >> 24) & 0xFF),
+  };
+  return std::string(ret.begin(), ret.end());
 }
 
 absl::StatusOr<uint32_t> BytesToLength(absl::string_view bytes) {
@@ -61,6 +63,7 @@ absl::StatusOr<std::unique_ptr<Cipher>> CreateCipher(
     const Cipher::Scheme encryption_scheme, const absl::string_view key) {
   switch (encryption_scheme) {
     case Cipher::Scheme::kAesCtr256WithFixedIv:
+    case Cipher::Scheme::kAesCtr256WithFixedIvNoPadding:
       return AesCtr256WithFixedIV::Create(key);
     case Cipher::Scheme::kAesCtr256NoAuth:
       return AesCtr256NoAuth::Create(key);
@@ -102,7 +105,7 @@ absl::StatusOr<std::string> Unpad(absl::string_view bytes) {
 }
 
 std::string HashEncryptedId(absl::string_view encrypted_id,
-                            ::private_join_and_compute::Context* ctx) {
+                            ::private_join_and_compute::Context& ctx) {
   // Salt used in SHA256 hash function for creating sensitive matching
   // identifier. Randomly generated salt forcing adversaries to re-compute
   // rainbow tables.
@@ -110,13 +113,13 @@ std::string HashEncryptedId(absl::string_view encrypted_id,
       0x3C, 0xD1, 0xF3, 0x69, 0x2B, 0x57, 0x40, 0xEA, 0xD8, 0xE4, 0xF4,
       0x4A, 0xB2, 0x5F, 0x7B, 0xAD, 0xC8, 0x10, 0xAA, 0x3D, 0x4C, 0x6E,
       0xCA, 0x57, 0x78, 0x5C, 0x5A, 0xED, 0x06, 0x81, 0x14, 0x7C};
-  return ctx->Sha256String(absl::StrCat(
+  return ctx.Sha256String(absl::StrCat(
       std::string(reinterpret_cast<const char*>(kSensitiveIdHashSalt), 32),
       encrypted_id));
 }
 
 absl::StatusOr<std::string> GetValueEncryptionKey(
-    absl::string_view encrypted_id, ::private_join_and_compute::Context* ctx) {
+    absl::string_view encrypted_id, ::private_join_and_compute::Context& ctx) {
   // Salt user in SHA256 hash function to generate value encryption key.
   // Randomly generated salt forcing adversaries to re-compute rainbow tables.
   static constexpr unsigned char kValueEncryptionKeyHashSalt[] = {
@@ -126,7 +129,7 @@ absl::StatusOr<std::string> GetValueEncryptionKey(
   // AES key length in bytes.
   static constexpr int kRequiredAesKeyLength = 32;
   return PadOrTruncate(
-      ctx->Sha256String(absl::StrCat(
+      ctx.Sha256String(absl::StrCat(
           std::string(
               reinterpret_cast<const char*>(kValueEncryptionKeyHashSalt), 32),
           encrypted_id)),
@@ -137,7 +140,7 @@ absl::StatusOr<std::string> EncryptValue(const absl::string_view encrypted_id,
                                          const absl::string_view value,
                                          const uint32_t max_value_byte_length,
                                          const Cipher::Scheme encryption_scheme,
-                                         ::private_join_and_compute::Context* ctx) {
+                                         ::private_join_and_compute::Context& ctx) {
   if (value.length() > max_value_byte_length) {
     return absl::InvalidArgumentError(absl::StrCat(
         "Length of value ", value.length(), " larger than maximum value byte ",
@@ -155,9 +158,13 @@ absl::StatusOr<std::string> EncryptValue(const absl::string_view encrypted_id,
   }
 
   absl::StatusOr<std::string> plaintext;
-  // Skip padding for unauthenticated encryption because the for failed
-  // decryption, the output will not be in the correct format.
   if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth) {
+    // Skip padding for unauthenticated encryption because the for failed
+    // decryption, the output will not be in the correct format.
+    plaintext = std::string(value);
+  } else if (encryption_scheme ==
+             Cipher::Scheme::kAesCtr256WithFixedIvNoPadding) {
+    // Skip padding for schemes that explicitly do not use length padding.
     plaintext = std::string(value);
   } else {
     plaintext = Pad(value, max_value_byte_length);
@@ -172,31 +179,36 @@ absl::StatusOr<std::string> EncryptValue(const absl::string_view encrypted_id,
 absl::StatusOr<std::string> DecryptValue(
     const absl::string_view encrypted_id,
     const absl::string_view encrypted_value,
-    const Cipher::Scheme encryption_scheme, ::private_join_and_compute::Context* ctx) {
+    const Cipher::Scheme encryption_scheme, ::private_join_and_compute::Context& ctx) {
   auto value_encryption_key = GetValueEncryptionKey(encrypted_id, ctx);
   if (!value_encryption_key.ok()) {
     return value_encryption_key.status();
   }
   return DecryptValueWithKey(*value_encryption_key, encrypted_value,
-                             encryption_scheme, ctx);
+                             encryption_scheme);
 }
 
 absl::StatusOr<std::string> DecryptValueWithKey(
     const absl::string_view encryption_key,
     const absl::string_view encrypted_value,
-    const Cipher::Scheme encryption_scheme, ::private_join_and_compute::Context* ctx) {
+    const Cipher::Scheme encryption_scheme) {
   absl::StatusOr<std::unique_ptr<Cipher>> cipher =
       CreateCipher(encryption_scheme, encryption_key);
   if (!cipher.ok()) {
     return cipher.status();
   }
-  auto plaintext = (*cipher)->Decrypt(encrypted_value);
+  absl::StatusOr<std::string> plaintext = (*cipher)->Decrypt(
+      encrypted_value.empty() ? absl::string_view("") : encrypted_value);
   if (!plaintext.ok()) {
     return plaintext.status();
   }
   // Skip unpadding for unauthenticated encryption because the for failed
   // decryption, the output will not be in the correct format.
   if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth) {
+    return plaintext;
+  }
+  // Skip unpadding for schemes that explicitly do not use length padding.
+  if (encryption_scheme == Cipher::Scheme::kAesCtr256WithFixedIvNoPadding) {
     return plaintext;
   }
   return Unpad(*std::move(plaintext));
@@ -210,7 +222,7 @@ absl::StatusOr<std::string> Truncate(std::string_view in, int bit_length) {
     return std::string();
   }
   int ceiled_byte_length = (bit_length - 1) / 8 + 1;
-  std::string res(in.begin(), in.begin() + ceiled_byte_length);
+  std::string res(in.substr(0, ceiled_byte_length));
   if (int remainder_bit_count = bit_length % 8; remainder_bit_count > 0) {
     int mask = (1 << remainder_bit_count) - 1;
     res[res.size() - 1] &= (mask << (8 - remainder_bit_count));

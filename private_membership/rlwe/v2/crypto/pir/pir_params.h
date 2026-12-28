@@ -29,8 +29,7 @@ class PirParams {
   // - `num_entries` <= 0
   // - `interpolation_degree` is not a power of 2
   // - `interpolation_degree` does not divide num_entries
-  // - `num_entries` / `interpolation_degree` is not divisible by
-  //     rlwe_params.Degree()
+  // - `interpolation_degree` > 2 * rlwe_params.Degree()
   static absl::StatusOr<PirParams<CoeffType>> Create(
       const RlweParams<CoeffType>& rlwe_params, CoeffType plaintext_modulus,
       const GadgetParams& pack_gadget_params,
@@ -53,6 +52,21 @@ class PirParams {
   int InterpolationDegree() const { return interpolation_degree_; }
 
   int EntrySizeMultiple() const { return entry_size_multiple_; }
+
+  // Number of rows in the interpolated database (columns of the transposed DB).
+  int InterpolatedRows() const { return num_entries_ / interpolation_degree_; }
+
+  // Number of RLWE ciphertext samples needed for the first dimension query.
+  int NumFirstDimSamples() const {
+    return (InterpolatedRows() + rlwe_params_.Degree() - 1) /
+           rlwe_params_.Degree();
+  }
+
+  // Number of columns padded to a multiple of ring degree for offline hint
+  // computation.
+  int PaddedCols() const {
+    return NumFirstDimSamples() * rlwe_params_.Degree();
+  }
 
  private:
   PirParams(const RlweParams<CoeffType>& rlwe_params,
@@ -169,7 +183,7 @@ template <typename CoeffType>
 struct PirRequest {
   // The part of PIR query corresponding to the first dimension of database
   // items.
-  std::vector<Polynomial<CoeffType>> first_dimension_query;
+  std::vector<CoeffType> first_dimension_query;
 
   // The part of PIR query corresponding to the second dimension of database
   // items.

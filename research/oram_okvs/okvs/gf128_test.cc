@@ -14,6 +14,8 @@
 
 #include "research/oram_okvs/okvs/gf128.h"
 
+#include <array>
+#include <cstring>
 #include <random>
 #include <string>
 
@@ -65,6 +67,48 @@ TEST(Gf128Test, ConstructorsAndConversions) {
   auto from_bytes = Gf128::FromBytes(bytes);
   ASSERT_TRUE(from_bytes.ok());
   EXPECT_EQ(*from_bytes, a);
+
+  // String_view constructor with exact 16 bytes.
+  Gf128 from_sv16{absl::string_view(bytes)};
+  EXPECT_EQ(from_sv16, a);
+
+  // String_view constructor with >16 bytes (takes first 16 bytes).
+  std::string long_bytes = bytes + "extra_padding_data";
+  Gf128 from_long(long_bytes);
+  EXPECT_EQ(from_long, a);
+
+  // String_view constructor with <16 bytes (zero-padded).
+  Gf128 empty_sv{absl::string_view("")};
+  EXPECT_EQ(empty_sv, Gf128::Zero());
+  EXPECT_EQ(empty_sv.low64(), 0);
+  EXPECT_EQ(empty_sv.high64(), 0);
+
+  std::string short_bytes = "\x01\x02\x03\x04";
+  Gf128 from_short(short_bytes);
+  uint64_t expected_short_low = 0;
+  std::memcpy(&expected_short_low, short_bytes.data(), short_bytes.size());
+  EXPECT_EQ(from_short.low64(), expected_short_low);
+  EXPECT_EQ(from_short.high64(), 0);
+
+  std::string twelve_bytes = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C";
+  Gf128 from_twelve(twelve_bytes);
+  uint64_t expected_twelve_low = 0;
+  uint64_t expected_twelve_high = 0;
+  std::memcpy(&expected_twelve_low, twelve_bytes.data(), 8);
+  std::memcpy(&expected_twelve_high, twelve_bytes.data() + 8, 4);
+  EXPECT_EQ(from_twelve.low64(), expected_twelve_low);
+  EXPECT_EQ(from_twelve.high64(), expected_twelve_high);
+
+  // std::array<uint8_t, 16> constructor and ToByteArray.
+  std::array<uint8_t, 16> arr = a.ToByteArray();
+  Gf128 from_arr(arr);
+  EXPECT_EQ(from_arr, a);
+
+  // Load and Store methods.
+  std::array<uint8_t, 16> stored = {0};
+  a.Store(stored.data());
+  Gf128 loaded = Gf128::Load(stored.data());
+  EXPECT_EQ(loaded, a);
 }
 
 TEST(Gf128Test, AdditionAndSubtraction) {

@@ -63,7 +63,7 @@ namespace rlwe {
   if (ctx == nullptr) {
     return absl::InvalidArgumentError("Context must be non-null.");
   }
-  std::string hashed_encrypted_id = HashEncryptedId(encrypted_id, ctx);
+  std::string hashed_encrypted_id = HashEncryptedId(encrypted_id, *ctx);
   RLWE_ASSIGN_OR_RETURN(
       std::string encrypted_bucket_id_data,
       Truncate(hashed_encrypted_id, params.encrypted_bucket_id_length()));

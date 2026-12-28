@@ -22,7 +22,7 @@ def com_github_google_private_join_and_compute_repo():
     if "com_github_google_private_join_and_compute" not in native.existing_rules():
         http_archive(
             name = "com_github_google_private_join_and_compute",
-            sha256 = "b1a83e1bc778fe902b782ae6d06fdf590a1f74684954c05592463ddad75f8ddb",
-            strip_prefix = "private-join-and-compute-505ba981d66c9e5e73e18cfa647b4685f74784cb",
-            url = "https://github.com/google/private-join-and-compute/archive/505ba981d66c9e5e73e18cfa647b4685f74784cb.tar.gz",
+            sha256 = "7424ab7f691c13ce98b9a6189166ac9f10f8cf80c18869e39d268f719e9554bd",
+            strip_prefix = "private-join-and-compute-1727ca6384186876cb4a9a7f6676ad70bda49eaf",
+            url = "https://github.com/google/private-join-and-compute/archive/1727ca6384186876cb4a9a7f6676ad70bda49eaf.tar.gz",
         )

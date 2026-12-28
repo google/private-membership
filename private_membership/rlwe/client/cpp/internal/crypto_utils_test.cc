@@ -81,8 +81,8 @@ TEST(CryptoUtilsTest, UnpadSuccess) {
 TEST(CryptoUtilsTest, HashEncryptedId) {
   ::private_join_and_compute::Context ctx;
   std::string id = "id";
-  auto hash1 = HashEncryptedId(id, &ctx);
-  auto hash2 = HashEncryptedId(id, &ctx);
+  auto hash1 = HashEncryptedId(id, ctx);
+  auto hash2 = HashEncryptedId(id, ctx);
   EXPECT_EQ(hash1, hash2);
   EXPECT_NE(hash1, id);
 }
@@ -94,6 +94,7 @@ class EncryptDecryptValueTest
       Cipher::Scheme encryption_scheme, absl::string_view key) {
     switch (encryption_scheme) {
       case Cipher::Scheme::kAesCtr256WithFixedIv:
+      case Cipher::Scheme::kAesCtr256WithFixedIvNoPadding:
         return AesCtr256WithFixedIV::Create(key);
       case Cipher::Scheme::kAesCtr256NoAuth:
         return AesCtr256NoAuth::Create(key);
@@ -109,6 +110,7 @@ class EncryptDecryptValueTest
 INSTANTIATE_TEST_SUITE_P(
     EncryptValueTest, EncryptDecryptValueTest,
     ::testing::Values(Cipher::Scheme::kAesCtr256WithFixedIv,
+                      Cipher::Scheme::kAesCtr256WithFixedIvNoPadding,
                       Cipher::Scheme::kAesCtr256NoAuth,
                       Cipher::Scheme::kAesGcm256));
 
@@ -120,18 +122,18 @@ TEST_P(EncryptDecryptValueTest, EncryptValue) {
   Cipher::Scheme encryption_scheme = GetParam();
   ASSERT_OK_AND_ASSIGN(std::string ciphertext,
                        EncryptValue(encrypted_id, value, max_value_byte_length,
-                                    encryption_scheme, &ctx));
+                                    encryption_scheme, ctx));
   EXPECT_NE(ciphertext, value);
 
   ASSERT_OK_AND_ASSIGN(auto value_encryption_key,
-                       GetValueEncryptionKey(encrypted_id, &ctx));
+                       GetValueEncryptionKey(encrypted_id, ctx));
 
   ASSERT_OK_AND_ASSIGN(
-      auto x, DecryptValue(encrypted_id, ciphertext, encryption_scheme, &ctx));
+      auto x, DecryptValue(encrypted_id, ciphertext, encryption_scheme, ctx));
   EXPECT_EQ(x, value);
 
   ASSERT_OK_AND_ASSIGN(x, DecryptValueWithKey(value_encryption_key, ciphertext,
-                                              encryption_scheme, &ctx));
+                                              encryption_scheme));
   EXPECT_EQ(x, value);
 }
 
@@ -143,14 +145,15 @@ TEST_P(EncryptDecryptValueTest, EncryptValueCiphertextLength) {
   ASSERT_OK_AND_ASSIGN(
       std::string ciphertext_empty_string,
       EncryptValue(encrypted_id, /*value=*/"", max_value_byte_length,
-                   encryption_scheme, &ctx));
+                   encryption_scheme, ctx));
   for (int i = 1; i <= max_value_byte_length; ++i) {
     std::string value(i, 0);
     ASSERT_OK_AND_ASSIGN(
         std::string ciphertext,
         EncryptValue(encrypted_id, value, max_value_byte_length,
-                     encryption_scheme, &ctx));
-    if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth) {
+                     encryption_scheme, ctx));
+    if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth ||
+        encryption_scheme == Cipher::Scheme::kAesCtr256WithFixedIvNoPadding) {
       // Because there is no padding, the size should be strictly greater
       // than the size of the empty string.
       EXPECT_THAT(ciphertext, SizeIs(Gt(ciphertext_empty_string.length())));
@@ -167,7 +170,7 @@ TEST_P(EncryptDecryptValueTest, EncryptInvalidTooLongValue) {
   std::string value(max_value_byte_length + 1, 'a');
   Cipher::Scheme encryption_scheme = GetParam();
   EXPECT_THAT(EncryptValue(encrypted_id, value, max_value_byte_length,
-                           encryption_scheme, &ctx),
+                           encryption_scheme, ctx),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("larger than maximum value byte length")));
 }
@@ -178,18 +181,19 @@ TEST_P(EncryptDecryptValueTest, DecryptInvalidCiphertextWithoutLengthEncoding) {
   std::string invalid_plaintext = "abc";
   Cipher::Scheme encryption_scheme = GetParam();
   ASSERT_OK_AND_ASSIGN(auto value_encryption_key,
-                       GetValueEncryptionKey(encrypted_id, &ctx));
+                       GetValueEncryptionKey(encrypted_id, ctx));
   ASSERT_OK_AND_ASSIGN(auto cipher,
                        CreateCipher(encryption_scheme, value_encryption_key));
   ASSERT_OK_AND_ASSIGN(auto encrypted_value,
                        cipher->Encrypt(invalid_plaintext));
   absl::StatusOr<std::string> decrypted_value =
-      DecryptValue(encrypted_id, encrypted_value, encryption_scheme, &ctx);
-  if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth) {
+      DecryptValue(encrypted_id, encrypted_value, encryption_scheme, ctx);
+  if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth ||
+      encryption_scheme == Cipher::Scheme::kAesCtr256WithFixedIvNoPadding) {
     // Because no auth scheme is used, there is no length encoding at all,
     // so it will decrypt successfully to the "invalid plaintext".
-    ASSERT_OK(decrypted_value);
-    EXPECT_THAT(*decrypted_value, testing::Eq("abc"));
+    ASSERT_OK_AND_ASSIGN(std::string unpadded, decrypted_value);
+    EXPECT_EQ(unpadded, "abc");
   } else {
     EXPECT_THAT(decrypted_value, StatusIs(absl::StatusCode::kInvalidArgument,
                                           HasSubstr("does not encode length")));
@@ -202,18 +206,19 @@ TEST_P(EncryptDecryptValueTest, DecryptInvalidCiphertextWithIncorrectLength) {
   std::string invalid_plaintext = "aaaa";
   Cipher::Scheme encryption_scheme = GetParam();
   ASSERT_OK_AND_ASSIGN(auto value_encryption_key,
-                       GetValueEncryptionKey(encrypted_id, &ctx));
+                       GetValueEncryptionKey(encrypted_id, ctx));
   ASSERT_OK_AND_ASSIGN(auto cipher,
                        CreateCipher(encryption_scheme, value_encryption_key));
   ASSERT_OK_AND_ASSIGN(auto encrypted_value,
                        cipher->Encrypt(invalid_plaintext));
   absl::StatusOr<std::string> decrypted_value =
-      DecryptValue(encrypted_id, encrypted_value, encryption_scheme, &ctx);
-  if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth) {
+      DecryptValue(encrypted_id, encrypted_value, encryption_scheme, ctx);
+  if (encryption_scheme == Cipher::Scheme::kAesCtr256NoAuth ||
+      encryption_scheme == Cipher::Scheme::kAesCtr256WithFixedIvNoPadding) {
     // Because no auth scheme is used, there is no length encoding at all,
     // so it will decrypt successfully to the "invalid plaintext".
-    ASSERT_OK(decrypted_value);
-    EXPECT_THAT(*decrypted_value, testing::Eq("aaaa"));
+    ASSERT_OK_AND_ASSIGN(std::string unpadded, decrypted_value);
+    EXPECT_EQ(unpadded, "aaaa");
   } else {
     EXPECT_THAT(decrypted_value, StatusIs(absl::StatusCode::kInvalidArgument,
                                           HasSubstr("Incorrect bytes length")));
@@ -223,13 +228,13 @@ TEST_P(EncryptDecryptValueTest, DecryptInvalidCiphertextWithIncorrectLength) {
 TEST(NoAuth, AesCtr256NoAuthDecryptionDoesNotFail) {
   ::private_join_and_compute::Context ctx;
   EXPECT_OK(DecryptValue("random_encrypted_id", "random_encrypted_value",
-                         Cipher::Scheme::kAesCtr256NoAuth, &ctx));
+                         Cipher::Scheme::kAesCtr256NoAuth, ctx));
 }
 
 TEST(CryptoUtilsTest, HashEncryptedIdRegression) {
   ::private_join_and_compute::Context ctx;
   std::string id = "id";
-  std::string hash = HashEncryptedId(id, &ctx);
+  std::string hash = HashEncryptedId(id, ctx);
 
   constexpr unsigned char expected_hash[] = {
       0xd0, 0xd5, 0x50, 0xc1, 0x88, 0xa8, 0xcd, 0x8a, 0x4,  0x97, 0x26,
@@ -243,7 +248,7 @@ TEST(CryptoUtilsTest, HashEncryptedIdRegression) {
 TEST(CryptoUtilsTest, GetValueEncryptionKeyRegression) {
   ::private_join_and_compute::Context ctx;
   std::string id = "id";
-  ASSERT_OK_AND_ASSIGN(std::string hash, GetValueEncryptionKey(id, &ctx));
+  ASSERT_OK_AND_ASSIGN(std::string hash, GetValueEncryptionKey(id, ctx));
 
   constexpr unsigned char expected_hash[] = {
       0x2a, 0x3b, 0xe5, 0xe4, 0x33, 0xd0, 0x85, 0x73, 0xdd, 0x76, 0xad,

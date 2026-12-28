@@ -15,9 +15,11 @@
 #ifndef PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_RANDOM_BAND_OKVS_H_
 #define PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_RANDOM_BAND_OKVS_H_
 
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
-#include <openssl/sha.h>
 #include <wmmintrin.h>
+#endif
+#include <openssl/sha.h>
 
 #include <algorithm>
 #include <array>
